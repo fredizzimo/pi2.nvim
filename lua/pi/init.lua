@@ -700,6 +700,22 @@ function M.focus_chat_attachments()
     end
 end
 
+--- Focus the previous visible float-chat panel, falling back to native window navigation.
+function M.focus_up()
+    local session = require("pi.sessions.manager").get()
+    if not session or not session.chat:focus_up() then
+        vim.cmd("wincmd k")
+    end
+end
+
+--- Focus the next visible float-chat panel, falling back to native window navigation.
+function M.focus_down()
+    local session = require("pi.sessions.manager").get()
+    if not session or not session.chat:focus_down() then
+        vim.cmd("wincmd j")
+    end
+end
+
 --- Invoke an extension command on the current session.
 --- Accepts with or without leading "/" (e.g. "toggle-auto-accept" or "/toggle-auto-accept").
 ---@param command string

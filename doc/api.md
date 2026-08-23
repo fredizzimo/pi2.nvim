@@ -82,7 +82,9 @@ pi.attention_state(tab?)      -- full state snapshot for custom UI
 pi.has_attention(tab?)        -- boolean shortcut for attention_count > 0
 
 -- Navigation inside the chat
-pi.focus_chat_history()
+pi.focus_up()                 -- navigate up; handles float panels, otherwise native wincmd k
+pi.focus_down()               -- navigate down; handles float panels, otherwise native wincmd j
+pi.focus_chat_history()       -- focus a specific panel
 pi.focus_chat_prompt()
 pi.focus_chat_attachments()
 pi.scroll_chat_history(direction, lines?)          -- direction: "up" | "down"; lines defaults to 15

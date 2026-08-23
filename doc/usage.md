@@ -563,19 +563,28 @@ Moving between π panels and scrolling the history without leaving the prompt ar
 
 ### Focus
 
-Three functions move focus between the panels of the current chat:
+Two relative functions extend Neovim's normal vertical window navigation so it also works within a floating chat's panel stack (`history` → `prompt` → `attachments`):
 
 ```lua
 local pi = require("pi")
 
+pi.focus_up()
+pi.focus_down()
+```
+
+Within a float chat, they explicitly focus the adjacent visible π panel. The ordering uses the windows actually shown by the layout, so a hidden attachments panel—including one a float layout cannot fit—is skipped. At the top or bottom of the float stack, in side layout, outside π panels, or without an active session, they delegate to native `wincmd k` / `wincmd j`. This lets the same mappings move both within and out of the chat.
+
+Fixed-target functions remain available when you need a specific panel:
+
+```lua
 pi.focus_chat_history()      -- jump to the history window
 pi.focus_chat_prompt()       -- jump to the prompt window
 pi.focus_chat_attachments()  -- jump to the attachments window
 ```
 
-All three are no-ops when no π session is active in the current tab.
+The fixed-target focus functions are no-ops when no π session is active in the current tab; relative focus still performs native window navigation.
 
-The natural place to bind them is inside the panel buffers themselves, via `FileType` autocmds on `pi-chat-history`, `pi-chat-prompt`, and `pi-chat-attachments`. The example in [Keymaps](keymaps.md) wires `<S-Up>` / `<S-Down>` to walk between panels, but the actual keys are entirely up to you — use whatever you already use for window navigation in the rest of Neovim.
+The natural place to bind relative navigation is across all panel buffers via a shared `FileType` autocmd on `pi-chat-history`, `pi-chat-prompt`, and `pi-chat-attachments`. The example in [Keymaps](keymaps.md) wires `<S-Up>` / `<S-Down>` this way, but the actual keys are entirely up to you — use whatever you already use for window navigation in the rest of Neovim.
 
 ### Scrolling history from the prompt
 

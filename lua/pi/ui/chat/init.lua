@@ -524,6 +524,50 @@ function Chat:focus_attachments()
     end
 end
 
+---@param offset -1|1
+---@return boolean handled
+function Chat:_focus_relative(offset)
+    if self._layout:mode() ~= "float" then
+        return false
+    end
+
+    local current_kind = self:focus_kind()
+    if not current_kind then
+        return false
+    end
+
+    local panels = {
+        { kind = "history", win = self._layout:history_win() },
+        { kind = "prompt", win = self._layout:prompt_win() },
+        { kind = "attachments", win = self._layout:attachments_win() },
+    }
+    local visible = vim.tbl_filter(function(panel)
+        return panel.win ~= nil
+    end, panels)
+
+    for index, panel in ipairs(visible) do
+        if panel.kind == current_kind then
+            local target = visible[index + offset]
+            if not target then
+                return false
+            end
+            vim.api.nvim_set_current_win(target.win)
+            return true
+        end
+    end
+    return false
+end
+
+---@return boolean handled
+function Chat:focus_up()
+    return self:_focus_relative(-1)
+end
+
+---@return boolean handled
+function Chat:focus_down()
+    return self:_focus_relative(1)
+end
+
 function Chat:toggle()
     if self._layout:is_visible() then
         self._layout:hide()

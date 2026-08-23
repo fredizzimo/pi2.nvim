@@ -97,26 +97,16 @@ vim.api.nvim_create_autocmd("FileType", {
         map(event.buf, "<C-q>", "<Cmd>PiToggleChat<CR>")
         map(event.buf, "<M-c>", "<Cmd>PiAbort<CR>")
         map(event.buf, "<C-o>", pi.toggle_history_blocks)
+        map(event.buf, "<S-Up>", pi.focus_up)
+        map(event.buf, "<S-Down>", pi.focus_down)
     end,
 })
 
--- History window: jump to prompt.
-vim.api.nvim_create_autocmd("FileType", {
-    group = group,
-    pattern = "pi-chat-history",
-    callback = function(event)
-        map(event.buf, "<S-Down>", pi.focus_chat_prompt)
-    end,
-})
-
--- Prompt window: navigation, scrolling, model & thinking, sessions, attachments.
+-- Prompt window: scrolling, model & thinking, sessions, attachments.
 vim.api.nvim_create_autocmd("FileType", {
     group = group,
     pattern = "pi-chat-prompt",
     callback = function(event)
-        -- focus
-        map(event.buf, "<S-Up>",   pi.focus_chat_history)
-        map(event.buf, "<S-Down>", pi.focus_chat_attachments)
         -- scroll history from the prompt
         map(event.buf, "<C-Up>",   function() pi.scroll_chat_history("up", 2) end)
         map(event.buf, "<C-Down>", function() pi.scroll_chat_history("down", 2) end)
@@ -133,12 +123,11 @@ vim.api.nvim_create_autocmd("FileType", {
     end,
 })
 
--- Attachments window: jump back to prompt, paste image.
+-- Attachments window: paste image.
 vim.api.nvim_create_autocmd("FileType", {
     group = group,
     pattern = "pi-chat-attachments",
     callback = function(event)
-        map(event.buf, "<S-Up>", pi.focus_chat_prompt)
         map(event.buf, "<C-v>", pi.paste_image)
     end,
 })
