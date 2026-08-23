@@ -32,7 +32,9 @@ pi.toggle_auto_compaction()   -- flip automatic compaction on/off; the statuslin
 pi.changed_files()            -- string[]: files modified by edit/write tools this session
 
 -- Agent control
-pi.abort()                    -- cancel the current agent turn, keep the session alive
+pi.abort_gesture()            -- advance the timer-backed double-Escape gesture; the first
+                              -- call arms it, and a timely second call aborts
+pi.abort()                    -- cancel the current agent turn immediately, keep the session alive
 pi.abort_bash()               -- cancel the running direct bash (!) command
 pi.abort_retry()              -- cancel the auto-retry backoff ("Retrying…" state); only
                               -- takes effect while the core is between retry attempts

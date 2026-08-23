@@ -5,7 +5,7 @@
 What the plugin does bind on its own:
 
 - Submission keys in the prompt buffer (`<CR>`, `<A-CR>`, `<S-CR>` — see [Usage → Prompt](usage.md#prompt)).
-- `<Esc>` / double-`<Esc>` abort gestures (see [Usage → Aborting](usage.md#aborting-with-double-esc)).
+- `<Esc>` / double-`<Esc>` abort gestures, using separate plain prompt mappings with mode-specific descriptions (see [Usage → Aborting](usage.md#aborting-with-double-esc)).
 - `<C-p>` / `<C-n>` / `<Up>` / `<Down>` prompt-history recall (see [Usage → Prompt history](usage.md#prompt-history)).
 - `<Tab>` block expand/collapse and `gf` open-file-under-cursor in the history buffer.
 - `dd` / `x` to remove an entry in the attachments buffer.

@@ -5,12 +5,13 @@
 -- only cancels the backoff) instead of abort.
 
 local Chat = require("pi.ui.chat")
+local Config = require("pi.config")
 local Manager = require("pi.sessions.manager")
 
 local TAB = 873
 
 --- Build a real Chat headlessly and stub require("pi") so the abort target is
---- observable: the gesture's scheduled callback calls pi.abort() /
+--- observable: the public gesture's scheduled callback calls pi.abort() /
 --- pi.abort_retry(), which normally no-op without a session.
 local function setup_chat()
     local chat = Chat.new(TAB, "side", {
@@ -19,6 +20,7 @@ local function setup_chat()
         end,
     })
     local sent = {}
+    local original_timeout = Config.options.abort.timeout
     local original_pi = package.loaded["pi"]
     package.loaded["pi"] = {
         abort = function()
@@ -32,6 +34,7 @@ local function setup_chat()
         sent,
         function()
             package.loaded["pi"] = original_pi
+            Config.options.abort.timeout = original_timeout
             chat:set_retrying(false)
             chat:_disarm_abort_esc()
             pcall(vim.api.nvim_buf_delete, chat._history:buf(), { force = true })
@@ -49,33 +52,71 @@ end
 describe("abort gesture during auto-retry", function()
     it("idle: <Esc> does not arm the gesture", function()
         local chat, sent, cleanup = setup_chat()
-        cleanup()
         assert.is_false(chat._streaming)
         assert.is_false(chat._retrying)
-        chat:_handle_abort_esc()
+
+        chat:abort_gesture()
+
         assert.is_nil(chat._abort_esc_at)
         assert.are.same({}, sent)
+        cleanup()
     end)
 
     it("retrying: first <Esc> arms, second sends abort_retry", function()
         local chat, sent, cleanup = setup_chat()
         chat:set_retrying(true)
-        chat:_handle_abort_esc()
+
+        chat:abort_gesture()
         assert.is_not_nil(chat._abort_esc_at, "first <Esc> should arm during retry")
         assert.is_true(chat._retrying)
-        chat:_handle_abort_esc()
+        chat:abort_gesture()
         pump(sent)
+
         assert.are.same({ "abort_retry" }, sent, "second <Esc> during retry must send abort_retry")
         cleanup()
     end)
 
-    it("streaming: second <Esc> still sends abort", function()
+    it("streaming: one <Esc> only arms and does not abort", function()
         local chat, sent, cleanup = setup_chat()
+        Config.options.abort.timeout = 20
         chat._streaming = true
-        chat:_handle_abort_esc()
-        chat:_handle_abort_esc()
+
+        chat:abort_gesture()
+        assert.is_not_nil(chat._abort_esc_at)
+        assert.is_true(vim.wait(500, function()
+            return chat._abort_esc_at == nil
+        end))
+
+        assert.are.same({}, sent)
+        cleanup()
+    end)
+
+    it("streaming: second <Esc> within the timeout sends abort", function()
+        local chat, sent, cleanup = setup_chat()
+        Config.options.abort.timeout = 100
+        chat._streaming = true
+
+        chat:abort_gesture()
+        chat:abort_gesture()
         pump(sent)
+
         assert.are.same({ "abort" }, sent, "streaming abort must stay on abort")
+        cleanup()
+    end)
+
+    it("streaming: second <Esc> after the timeout starts a new gesture", function()
+        local chat, sent, cleanup = setup_chat()
+        Config.options.abort.timeout = 20
+        chat._streaming = true
+
+        chat:abort_gesture()
+        assert.is_true(vim.wait(500, function()
+            return chat._abort_esc_at == nil
+        end))
+        chat:abort_gesture()
+
+        assert.is_not_nil(chat._abort_esc_at)
+        assert.are.same({}, sent)
         cleanup()
     end)
 
@@ -83,9 +124,11 @@ describe("abort gesture during auto-retry", function()
         local chat, sent, cleanup = setup_chat()
         chat._streaming = true
         chat:set_retrying(true)
-        chat:_handle_abort_esc()
-        chat:_handle_abort_esc()
+
+        chat:abort_gesture()
+        chat:abort_gesture()
         pump(sent)
+
         assert.are.same({ "abort" }, sent)
         cleanup()
     end)
@@ -93,9 +136,11 @@ describe("abort gesture during auto-retry", function()
     it("set_retrying(false) disarms a gesture armed during retry", function()
         local chat, _, cleanup = setup_chat()
         chat:set_retrying(true)
-        chat:_handle_abort_esc()
+        chat:abort_gesture()
         assert.is_not_nil(chat._abort_esc_at)
+
         chat:set_retrying(false)
+
         assert.is_nil(chat._abort_esc_at, "leaving retry must disarm the gesture")
         cleanup()
     end)

@@ -229,16 +229,19 @@ function Chat:_set_keymaps()
 
     -- Double-<Esc> abort: while streaming, the first <Esc> shows a gentle hint
     -- and arms the gesture; a second <Esc> within the configured window aborts
-    -- the agent (same as :PiAbort). Insert mode always leaves insert (returns
-    -- the literal "<Esc>", see gotcha G2); normal mode only arms/aborts.
-    vim.keymap.set("i", "<Esc>", function()
-        self:_handle_abort_esc()
-        return "<Esc>"
-    end, { buffer = pbuf, expr = true, desc = "Leave insert (double-<Esc> aborts π)" })
-
-    vim.keymap.set("n", "<Esc>", function()
-        self:_handle_abort_esc()
-    end, { buffer = pbuf, desc = "Double-<Esc> aborts π" })
+    -- the agent (same as :PiAbort). Both plain mappings share a callback; in
+    -- insert mode it synchronously exits before the next <Esc> is processed.
+    local abort_gesture = function()
+        self:abort_gesture()
+    end
+    vim.keymap.set("i", "<Esc>", abort_gesture, {
+        buffer = pbuf,
+        desc = "Leave insert (double-<Esc> aborts π)",
+    })
+    vim.keymap.set("n", "<Esc>", abort_gesture, {
+        buffer = pbuf,
+        desc = "Double-<Esc> aborts π",
+    })
 
     vim.keymap.set("n", "<Esc>", function()
         self:_handle_abort_esc()
@@ -613,6 +616,16 @@ function Chat:_disarm_abort_esc()
         self._abort_esc_timer = nil
     end
     self:_sync_abort_hint()
+end
+
+--- Advance the double-<Esc> abort gesture once. When called from insert mode,
+--- leave insert mode synchronously so the next physical <Esc> is handled by
+--- the normal-mode mapping.
+function Chat:abort_gesture()
+    if vim.api.nvim_get_mode().mode:sub(1, 1) == "i" then
+        vim.cmd("stopinsert")
+    end
+    self:_handle_abort_esc()
 end
 
 --- Handle one <Esc> press of the double-<Esc> abort gesture.

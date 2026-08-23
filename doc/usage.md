@@ -80,7 +80,9 @@ While the agent is **streaming** or **auto-retrying** (statusline shows "Retryin
 
 When a turn is aborted (by double-`<Esc>`, `:PiAbort`, or `pi.abort()`), the statusline center briefly shows an **Aborted** confirmation (`PiAborted` highlight) for about two seconds, and the completion marker left in the history (`· aborted`) uses that same prominent highlight rather than the muted busy color — so it's obvious the turn was cancelled.
 
-When the agent is **idle**, `<Esc>` keeps its normal behavior (leaves insert mode) and the gesture is inert — no hint, no abort.
+When the agent is **idle**, `<Esc>` keeps its normal behavior (leaves insert mode) and the gesture is inert — no hint, no abort. The prompt uses separate plain insert- and normal-mode mappings with mode-specific descriptions, backed by the same callback: an insert-mode press exits insert synchronously and advances the shared timer state, so two physical presses are sufficient.
+
+The gesture is exposed as `pi.abort_gesture()` for custom mappings. It advances the same timer-backed state machine and leaves insert mode synchronously when needed. Use `pi.abort()` instead when a custom key should abort immediately without a confirming second press.
 
 Controlled by the `abort` config:
 

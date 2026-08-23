@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-08-23
+
+- **CHANGED:** the double-`<Esc>` abort gesture now uses separate plain prompt mappings with mode-specific descriptions, backed by one callback; the insert-mode press exits insert synchronously, preserving the two-physical-press gesture without an expression mapping. New `pi.abort_gesture()` exposes that same timer-backed gesture for custom mappings, while `pi.abort()` remains the separate immediate-abort API.
+
 ## 2026-08-20
 
 - **FIXED:** regression from the auto-follow rework (#90): when a buffer edit *shrank* the history above the parked cursor — most commonly a long tool block auto-collapsing at the end of a tool call, or bash output cleanup — the cursor-holding restore clamped to the new last line and the follow drift check misread that as user movement, silently detaching auto-follow for the rest of the turn (a thinking block completing at the bottom, or any later content, never scrolled again while the cursor sat in the prompt). Edits that move the cursor themselves now re-park the drift expectation, so only real user movement detaches (#91).

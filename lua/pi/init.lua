@@ -138,6 +138,17 @@ function M.layout()
     return session.chat:layout()
 end
 
+--- Advance the active chat's timer-backed double-Escape abort gesture.
+--- Unlike abort(), the first call only arms the gesture while the agent is
+--- streaming or auto-retrying; a second call within the configured timeout
+--- aborts. When called from insert mode, it also leaves insert synchronously.
+function M.abort_gesture()
+    local session = require("pi.sessions.manager").get()
+    if session then
+        session.chat:abort_gesture()
+    end
+end
+
 --- Abort the current agent operation.
 function M.abort()
     local session = require("pi.sessions.manager").get()
