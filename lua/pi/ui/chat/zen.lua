@@ -175,7 +175,9 @@ function Zen:enter()
     -- Bind zen keymaps on the prompt buffer (removed on exit).
     self:_bind_keys()
 
-    vim.cmd("startinsert")
+    if Config.options.prompt.auto_insert ~= false then
+        vim.cmd("startinsert")
+    end
 end
 
 --- Look up an existing buffer-local mapping for a given mode and lhs.

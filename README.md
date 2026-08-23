@@ -213,10 +213,13 @@ require("pi").setup({
         side = { position = "right", width = 80 },
     },
 
+    -- Stay in normal mode when opening or returning to the prompt.
+    prompt = { auto_insert = false },
+
     -- Where search results land (:cnext / :cprev); see doc/usage.md#quickfix.
     quickfix = { grep = true, find = false },
 
-    -- Everything else (statusline, diff keys, prompt behavior, zen, …):
+    -- Everything else (statusline, diff keys, other prompt behavior, zen, …):
     -- see doc/configuration.md
 })
 ```

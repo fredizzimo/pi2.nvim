@@ -441,7 +441,9 @@ function M.paste_image()
         if ok and cursor then
             vim.schedule(function()
                 pcall(vim.api.nvim_win_set_cursor, 0, cursor)
-                vim.cmd("startinsert")
+                if Config.options.prompt.auto_insert ~= false then
+                    vim.cmd("startinsert")
+                end
             end)
         end
         return ok

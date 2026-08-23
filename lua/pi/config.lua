@@ -48,6 +48,7 @@
 ---@field max? integer Maximum number of entries kept per workspace (oldest dropped, default: 500)
 
 ---@class pi.PromptConfig
+---@field auto_insert? boolean Automatically enter insert mode when the prompt gains focus (default: true)
 ---@field history pi.PromptHistoryConfig
 ---@field draft pi.PromptDraftConfig
 ---@field paste_image? boolean Intercept paste in the prompt: when the clipboard holds an image, attach it instead of inserting text (default: true, requires img-clip.nvim)
@@ -450,6 +451,7 @@ local defaults = {
         },
     },
     prompt = {
+        auto_insert = true,
         history = {
             enabled = true,
             max = 500,

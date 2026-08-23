@@ -418,7 +418,9 @@ function Layout:_refresh_attachments()
         local was_visible = self:attachments_win() ~= nil
         self:_close_attachments_win()
         vim.api.nvim_set_current_win(self._prompt_win)
-        vim.cmd("startinsert")
+        if Config.options.prompt.auto_insert ~= false then
+            vim.cmd("startinsert")
+        end
         if was_visible then
             if is_float then
                 self:_reposition_float_stack()

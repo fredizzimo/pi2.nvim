@@ -272,6 +272,10 @@ require("pi").setup({
 
     -- Prompt buffer behavior.
     prompt = {
+        -- Automatically enter insert mode when the prompt gains focus.
+        -- Set false to keep normal mode across chat opening/toggling, tab and
+        -- layout switches, attachment changes, and zen entry.
+        auto_insert = true,
         -- Readline-style recall of previously submitted prompts, scoped per
         -- workspace (the cwd the session started in).
         history = {

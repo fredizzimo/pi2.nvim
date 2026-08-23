@@ -163,7 +163,9 @@ function Chat:_set_keymaps()
                 end
                 if pwin and vim.api.nvim_win_is_valid(pwin) then
                     vim.api.nvim_set_current_win(pwin)
-                    vim.cmd("startinsert")
+                    if Config.options.prompt.auto_insert ~= false then
+                        vim.cmd("startinsert")
+                    end
                 end
             end)
         end,
@@ -184,7 +186,9 @@ function Chat:_set_keymaps()
                 if vim.api.nvim_get_current_buf() ~= pbuf then
                     return
                 end
-                if vim.api.nvim_get_mode().mode ~= "i" then
+                if Config.options.prompt.auto_insert == false then
+                    self._prompt._resume_insert = nil
+                elseif vim.api.nvim_get_mode().mode ~= "i" then
                     local resume = self._prompt._resume_insert
                     if resume then
                         self._prompt._resume_insert = nil

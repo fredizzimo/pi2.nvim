@@ -304,7 +304,9 @@ function Prompt:focus(cb)
     end
     vim.api.nvim_set_current_win(self._win)
     vim.schedule(function()
-        vim.cmd("startinsert")
+        if Config.options.prompt.auto_insert ~= false then
+            vim.cmd("startinsert")
+        end
         if cb then
             cb()
         end
