@@ -25,14 +25,6 @@ local StatusLine = require("pi.ui.chat.statusline")
 Prompt.HEIGHT = 5
 Prompt.MAX_HEIGHT = 15
 
----@param name string
-local function wipe_stale_buf(name)
-    local existing = vim.fn.bufnr(name)
-    if existing ~= -1 then
-        vim.api.nvim_buf_delete(existing, { force = true })
-    end
-end
-
 ---@param win integer
 ---@return integer
 local function window_text_rows(win)
@@ -67,14 +59,10 @@ function Prompt.new(tab, attachments, defer_filetype)
     self._bash_mode = false
     self._on_bash_mode_change = nil
 
-    local panel = Config.options.panels.prompt
-    local name = panel.name and panel.name(tab) or ("π-prompt | " .. tab)
-    wipe_stale_buf(name)
     self._buf = vim.api.nvim_create_buf(false, true)
     vim.bo[self._buf].buftype = "nofile"
     vim.bo[self._buf].swapfile = false
     vim.bo[self._buf].bufhidden = "hide"
-    vim.api.nvim_buf_set_name(self._buf, name)
     -- Let the single global paste handler (pi.paste) route dropped image file
     -- paths to this prompt's attachments. It only acts inside a π prompt buffer.
     Paste.register(self._buf, self._attachments)

@@ -1,7 +1,6 @@
 ---@class pi.PanelOpts
 ---@field title string
 ---@field bash_title? string Title shown when the prompt is in bash mode (prompt panel only, default: "bash")
----@field name? fun(tab: pi.TabId): string
 
 ---@class pi.Panels
 ---@field history pi.PanelOpts
@@ -506,6 +505,11 @@ function M.setup(opts)
     ---@diagnostic disable-next-line: undefined-field -- `bin` was removed; read only to raise a helpful error
     if opts and opts.bin ~= nil then
         error("pi.nvim: `bin` was removed; use `cli = { bin = ... }`", 2)
+    end
+    for _, panel in ipairs({ "history", "prompt" }) do
+        if opts and opts.panels and opts.panels[panel] and opts.panels[panel].name ~= nil then
+            error("pi.nvim: `panels." .. panel .. ".name` was removed; session buffer names are managed internally", 2)
+        end
     end
 
     -- Stash user verbs before deep-extend mangles the list.

@@ -51,7 +51,7 @@ local function setup_chat()
             sent[#sent + 1] = cmd
             return true
         end,
-    })
+    }, "vision-flow")
     return chat, sent
 end
 

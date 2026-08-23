@@ -10,7 +10,7 @@ local SessionList = require("pi.ui.sessions")
 local function fake_session(opts)
     opts = opts or {}
     return {
-        tab = opts.tab or 1000,
+        last_active_tab = opts.tab or 1000,
         rpc = {
             is_running = function()
                 return opts.running ~= false
@@ -25,6 +25,9 @@ local function fake_session(opts)
             end,
             active_verb = function()
                 return opts.verb
+            end,
+            layout = function()
+                return "side"
             end,
         },
     }
@@ -170,12 +173,12 @@ describe("sessions overview", function()
         it("maps sessions to rows with status, attention, and name", function()
             local a = fake_session({ tab = 10, streaming = true, verb = "Cooking" })
             local b = fake_session({ tab = 11 })
-            local rows = SessionList.build_rows({ a, b }, function(tab)
-                return tab == 11 and 3 or 0
+            local rows = SessionList.build_rows({ a, b }, function(session)
+                return session == b and 3 or 0
             end, function(session)
-                return session.tab == 10 and "alpha" or nil
+                return session == a and "alpha" or nil
             end, function(session)
-                return session.tab == 11 and { done = true, error = false } or { done = false, error = false }
+                return session == b and { done = true, error = false } or { done = false, error = false }
             end)
 
             assert.are.equal(2, #rows)
@@ -486,7 +489,7 @@ describe("sessions overview", function()
                     return { session }
                 end,
                 get = function()
-                    return nil
+                    return session
                 end,
             }
             local ok, err = pcall(function()

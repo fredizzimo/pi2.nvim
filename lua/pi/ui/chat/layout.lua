@@ -137,9 +137,7 @@ function Layout.new(mode, history, prompt, attachments)
     self._has_attention = false
     self._bash_mode = false
 
-    attachments:set_on_change(function()
-        self:_refresh_attachments()
-    end)
+    -- Attachment changes are fanned out by Chat to every per-tab layout.
 
     -- After any window closes in this layout's tab, re-normalize the side
     -- column heights (issue #31): closing a full-width window (e.g.
@@ -202,7 +200,7 @@ end
 
 --- Re-normalize the side column heights: let history take the full column
 --- height, then pin the prompt (and attachments) back to their content
---- heights. Mirrors the height-fixing tail of _refresh_attachments;
+--- heights. Mirrors the height-fixing tail of refresh_attachments;
 --- idempotent when the column is already correct.
 function Layout:_normalize_side_heights()
     local hwin = self:history_win()
@@ -408,7 +406,7 @@ function Layout:_reposition_float_stack(target_width, target_height, float_cfg)
     end
 end
 
-function Layout:_refresh_attachments()
+function Layout:refresh_attachments()
     if not self._prompt_win or not vim.api.nvim_win_is_valid(self._prompt_win) then
         return
     end
@@ -671,7 +669,7 @@ function Layout:set_mode(mode)
     self:show()
     self._prompt:resize()
     if self._attachments:count() > 0 then
-        self:_refresh_attachments()
+        self:refresh_attachments()
     end
 
     -- Restore prompt cursor in the new window.

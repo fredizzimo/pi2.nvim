@@ -299,14 +299,6 @@ local function format_time(ts)
     return tostring(os.date(Config.options.timestamp_format, secs)) --[[@as string]]
 end
 
----@param name string
-local function wipe_stale_buf(name)
-    local existing = vim.fn.bufnr(name)
-    if existing ~= -1 then
-        vim.api.nvim_buf_delete(existing, { force = true })
-    end
-end
-
 --- Markdown tables
 
 --- Parse cells from a pipe-delimited markdown table row.
@@ -527,15 +519,11 @@ function History.new(tab, defer_filetype)
     self._thinking_gen = 0
     self._unmeasured_thinking = {}
 
-    local panel = Config.options.panels.history
-    local name = panel.name and panel.name(tab) or ("π-chat | " .. tab)
-    wipe_stale_buf(name)
     self._buf = vim.api.nvim_create_buf(false, true)
     vim.bo[self._buf].buftype = "nofile"
     vim.bo[self._buf].swapfile = false
     vim.bo[self._buf].bufhidden = "hide"
     vim.bo[self._buf].modifiable = false
-    vim.api.nvim_buf_set_name(self._buf, name)
 
     -- Follow state: user cursor movement in the history window toggles
     -- auto-follow (see _on_cursor_moved). Buffer-local, so it dies with

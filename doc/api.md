@@ -19,7 +19,8 @@ pi.layout()                   -- "side" | "float" | nil
 -- Sessions
 pi.continue_session(opts?)    -- load the most recent session for the current cwd
 pi.resume_session(opts?)      -- pick a past session for the current cwd
-pi.new_session()              -- start a fresh conversation; confirms before replacing busy work
+pi.new_session(opts?)         -- start a fresh conversation
+                              -- opts: { layout?, new_connection? }; true retains foreground work
 pi.tree()                     -- navigate the session tree (:PiTree)
 pi.sessions()                 -- toggle the live sessions overview (:PiSessions)
 pi.session_stats()            -- show the session stats dashboard (:PiSessionStats)
@@ -46,7 +47,7 @@ pi.abort()                    -- cancel the current agent turn immediately, keep
 pi.abort_bash()               -- cancel the running direct bash (!) command
 pi.abort_retry()              -- cancel the auto-retry backoff ("Retrying…" state); only
                               -- takes effect while the core is between retry attempts
-pi.stop()                     -- kill the RPC process and close the chat for the current tab
+pi.stop()                     -- stop the foreground RPC; fall back to the most recently used retained session
 
 -- Prompt input and contextual built-in actions
 pi.submit()                   -- submit the active prompt (steer while streaming)
@@ -76,8 +77,8 @@ pi.toggle_history_blocks()    -- collapse/expand all expandable history blocks
 
 -- Attention queue
 pi.attention()                -- open the oldest queued request, switching tab if needed
-pi.attention_count(tab?)      -- integer: pending requests in a tab (current tab if omitted)
-pi.attention_total()          -- integer: pending requests across all tabs
+pi.attention_count(tab?)      -- integer: global pending requests (tab is compatibility-only)
+pi.attention_total()          -- integer: same global pending count
 pi.attention_state(tab?)      -- full state snapshot for custom UI
 pi.has_attention(tab?)        -- boolean shortcut for attention_count > 0
 

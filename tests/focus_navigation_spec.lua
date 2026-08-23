@@ -10,7 +10,7 @@ local function new_chat(mode)
         send = function()
             return true
         end,
-    })
+    }, "focus-navigation-" .. mode)
     Manager.get = function()
         return { chat = chat }
     end

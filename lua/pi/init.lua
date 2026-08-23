@@ -233,15 +233,15 @@ function M.attention()
     return require("pi.attention").open_next()
 end
 
---- Count active attention requests for a tab.
---- Pass nil or 0 for the current tab.
+--- Count active attention requests globally.
+--- The tab argument is retained for compatibility and does not filter the count.
 ---@param tab? pi.TabId|0
 ---@return integer
 function M.attention_count(tab)
     return require("pi.attention").count(tab)
 end
 
---- Count active attention requests across all tabs.
+--- Count active attention requests globally.
 ---@return integer
 function M.attention_total()
     return require("pi.attention").total_count()
@@ -260,9 +260,10 @@ function M.has_attention(tab)
     return require("pi.attention").has_attention(tab)
 end
 
---- Start a new conversation in the current session.
-function M.new_session()
-    require("pi.sessions.manager").new_session()
+--- Start a new conversation in place, or retain the current one on another connection.
+---@param opts? pi.SessionCreateOpts
+function M.new_session(opts)
+    require("pi.sessions.manager").new_session(opts)
 end
 
 --- Navigate the session tree (:PiTree): pick a past conversation point and

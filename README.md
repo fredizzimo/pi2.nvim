@@ -60,7 +60,9 @@ https://github.com/user-attachments/assets/c20dfa72-79e4-4160-b7f0-6817b0793fda
 </details>
 
 <details>
-<summary>Be notified when an agent needs your attention without interrupting your flow</summary>
+<summary>Be notified when any live session needs your attention without interrupting your flow</summary>
+
+Attention is global: `:PiAttention` follows the request to its session's last-active tab, or selects an orphaned session in the current tab.
 
 https://github.com/user-attachments/assets/7b83bff0-b747-4232-9921-10a0955d58f7
 </details>
@@ -236,15 +238,15 @@ require("pi").setup({
 | Command | Description |
 | --- | --- |
 | `:Pi [layout=side\|float]` | Open or toggle the chat in the current tab |
-| `:PiContinue [layout=side\|float]` | Continue the most recent session for the current working directory |
-| `:PiResume [layout=side\|float]` | Pick and resume a past session for the current working directory |
+| `:PiContinue [layout=side\|float] [connection=new]` | Continue the most recent session; `connection=new` retains the foreground session |
+| `:PiResume [layout=side\|float] [connection=new]` | Pick and resume a past session; `connection=new` retains the foreground session |
 | `:PiToggleChat` | Toggle chat visibility |
 | `:PiToggleLayout` | Switch between side and float layout |
 | `:PiAbort` | Abort the current agent operation |
 | `:PiAbortBash` | Abort the running direct bash (`!`) command |
-| `:PiStop` | Stop the RPC process and close the chat |
+| `:PiStop` | Stop the foreground RPC session; activate the most recently used retained session, if any |
 | `:PiAttention` | Open the next queued attention request |
-| `:PiNewSession` | Start a new conversation, confirming before replacing active agent/retry/compaction/bash work |
+| `:PiNewSession [connection=new]` | Start fresh in place, or retain the foreground work on a separate connection |
 | `:PiTree` | Navigate the session tree: jump back to any past conversation point |
 | `:PiSessions` | Toggle the live sessions overview (all active sessions: name + busy/idle/attention) |
 | `:PiSessionStats` | Show the session stats dashboard: messages, tokens (with cache split), per-model cost breakdown, cache re-billed waste, context usage |
@@ -273,7 +275,7 @@ Detailed guides live in [`doc/`](doc/):
 | Doc | What's inside |
 | --- | --- |
 | [doc/usage.md](doc/usage.md) | Chat & layouts, prompt (submit/queue/abort), direct bash mode (`!`), prompt history & drafts, `@mentions`, slash commands, completion, attachments, zen mode, statusline, navigation, quickfix, tool blocks, models, thinking, markdown rendering, buffer reload, startup block |
-| [doc/sessions.md](doc/sessions.md) | One session per tab, storage & cwd scoping, continue/resume, session tree (`:PiTree`), sessions overview (`:PiSessions`), compaction |
+| [doc/sessions.md](doc/sessions.md) | Global live sessions, per-tab selection, storage & cwd scoping, continue/resume, session tree (`:PiTree`), sessions overview (`:PiSessions`), compaction |
 | [doc/diff-review.md](doc/diff-review.md) | Two-way diff review of agent edits, review notes, permission-extension protocol reference, session diff review (`:PiDiff`) |
 | [doc/attention.md](doc/attention.md) | Attention queue, dialogs, notifications, queue inspection API |
 | [doc/extensions.md](doc/extensions.md) | Extension UI routing, startup announcements, `on_widget` custom blocks, adapting non-upstream RPC backends |
@@ -321,6 +323,7 @@ Everything below is present in `pi2.nvim` and **not** in upstream `alex35mil/pi.
 
 **Sessions & editor integration**
 
+- [Global live sessions](doc/sessions.md#global-sessions-and-tab-views) — sessions outlive tab views, and one conversation can be displayed in multiple tabs through shared buffers and independent layouts.
 - [Sessions overview (`:PiSessions`)](doc/sessions.md#sessions-overview-pisessions) — a live, shared dashboard of every active session with animated status dots.
 - [Session tree navigation (`:PiTree`)](doc/sessions.md#session-tree-navigation-pitree) — jump back to any past conversation point, optionally summarizing the abandoned branch.
 - [Per-tab model pinning](doc/usage.md#per-tab-model-pinning) — model switches in one tab don't leak into other tabs' new sessions.

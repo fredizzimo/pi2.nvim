@@ -18,7 +18,7 @@ local function setup_chat()
         send = function()
             return true
         end,
-    })
+    }, "layout-winclosed")
     chat:ensure_shown_and_focus_prompt()
     return chat
 end

@@ -10,7 +10,7 @@ local function new_chat()
         send = function()
             return true
         end,
-    })
+    }, "abort-gesture")
 end
 
 ---@param chat pi.Chat

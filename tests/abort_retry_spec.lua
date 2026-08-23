@@ -18,7 +18,7 @@ local function setup_chat()
         send = function()
             return true
         end,
-    })
+    }, "abort-retry")
     local sent = {}
     local original_timeout = Config.options.abort.timeout
     local original_pi = package.loaded["pi"]

@@ -1,11 +1,6 @@
--- :PiSessions list order must follow the tabline, not tabpage handles (issue #63).
---
--- Tabpage handles reflect creation order: `:tabnew` from tab 1 inserts the new
--- tab between tabs 1 and 2, and :tabmove reorders tabs without touching
--- handles. Sessions.list() used to sort by handle, so the sessions list could
--- disagree with the tabline (e.g. tabs 2 and 3 swapped). These specs pin the
--- visual-order invariant. They drive the session manager against a stubbed
--- Rpc: no real pi process, canned responses (see session_model_pin_spec.lua).
+-- The global live-session registry has one workflow-neutral creation order.
+-- Tab insertion and :tabmove only rearrange views; neither operation reorders
+-- live session objects. These specs drive the real manager against stubbed RPC.
 
 local Config = require("pi.config")
 local Rpc = require("pi.rpc")
@@ -56,12 +51,12 @@ end
 local function listed_tabs()
     local tabs = {}
     for _, session in ipairs(Sessions.list()) do
-        tabs[#tabs + 1] = session.tab
+        tabs[#tabs + 1] = session.last_active_tab
     end
     return tabs
 end
 
-describe("sessions list order (issue #63)", function()
+describe("global sessions list order", function()
     local start_tab
 
     before_each(function()
@@ -70,13 +65,7 @@ describe("sessions list order (issue #63)", function()
     end)
 
     after_each(function()
-        -- Stop every session first, then close the tabs we created; closing
-        -- tabs with live sessions would trigger TabClosed cleanup too, so
-        -- doing sessions first keeps teardown deterministic.
-        for _, tab in ipairs(visual_tabs()) do
-            vim.api.nvim_set_current_tabpage(tab)
-            Sessions.stop()
-        end
+        Sessions.shutdown()
         for _, tab in ipairs(visual_tabs()) do
             if tab ~= start_tab and vim.api.nvim_tabpage_is_valid(tab) then
                 vim.api.nvim_set_current_tabpage(tab)
@@ -87,49 +76,42 @@ describe("sessions list order (issue #63)", function()
         restore_stub()
     end)
 
-    it("lists sessions in tabline order", function()
-        Sessions.get_or_create()
+    it("lists sessions in creation order", function()
+        local expected = {}
+        expected[#expected + 1] = assert(Sessions.get_or_create()).last_active_tab
         vim.cmd("tabnew")
-        Sessions.get_or_create()
+        expected[#expected + 1] = assert(Sessions.get_or_create()).last_active_tab
         vim.cmd("tabnew")
-        Sessions.get_or_create()
+        expected[#expected + 1] = assert(Sessions.get_or_create()).last_active_tab
 
-        assert.are.same(visual_tabs(), listed_tabs())
+        assert.are.same(expected, listed_tabs())
     end)
 
-    it("follows the tabline when a new tab is inserted mid-list", function()
-        Sessions.get_or_create()
+    it("keeps creation order when a new tab is inserted mid-list", function()
+        local expected = {}
+        expected[#expected + 1] = assert(Sessions.get_or_create()).last_active_tab
         vim.cmd("tabnew")
-        Sessions.get_or_create()
+        expected[#expected + 1] = assert(Sessions.get_or_create()).last_active_tab
 
-        -- A tab created from tab 1 lands between tabs 1 and 2: its handle is
-        -- the largest one, but visually it comes second. Handle-order listing
-        -- would swap it with the last tab.
         vim.cmd("tabfirst")
         vim.cmd("tabnew")
-        Sessions.get_or_create()
+        expected[#expected + 1] = assert(Sessions.get_or_create()).last_active_tab
 
-        local visual = visual_tabs()
-        assert.is_true(#visual == 3, "expected three tabs")
-        -- Precondition: visual order differs from handle order, so this
-        -- scenario actually exercises the bug.
-        local by_handle = { unpack(visual) }
-        table.sort(by_handle)
-        assert.are_not.same(by_handle, visual)
-        assert.are.same(visual, listed_tabs())
+        assert.are.same(expected, listed_tabs())
     end)
 
-    it("follows the tabline after :tabmove", function()
-        Sessions.get_or_create()
+    it("keeps creation order after :tabmove", function()
+        local expected = {}
+        expected[#expected + 1] = assert(Sessions.get_or_create()).last_active_tab
         vim.cmd("tabnew")
-        Sessions.get_or_create()
+        expected[#expected + 1] = assert(Sessions.get_or_create()).last_active_tab
         vim.cmd("tabnew")
-        Sessions.get_or_create()
+        expected[#expected + 1] = assert(Sessions.get_or_create()).last_active_tab
 
         vim.cmd("tabfirst")
         vim.cmd("tabnext 3")
-        vim.cmd("tabmove 0") -- move the last tab to the front
+        vim.cmd("tabmove 0")
 
-        assert.are.same(visual_tabs(), listed_tabs())
+        assert.are.same(expected, listed_tabs())
     end)
 end)

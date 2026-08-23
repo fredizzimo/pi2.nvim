@@ -22,7 +22,7 @@ local Notify = require("pi.notify")
 
 ---@class pi.AttentionState
 ---@field current_tab pi.TabId
----@field current_tab_count integer
+---@field current_tab_count integer Global pending count, retained under the existing field name for API compatibility.
 ---@field total_count integer
 ---@field tabs table<pi.TabId, pi.AttentionTabState>
 
@@ -134,9 +134,6 @@ local function is_stale(session, entry, now)
     if not session.rpc:is_running() then
         return true
     end
-    if not vim.api.nvim_tabpage_is_valid(session.tab) then
-        return true
-    end
     return entry.expires_at ~= nil and now >= entry.expires_at
 end
 
@@ -168,35 +165,27 @@ local function build_state(current_tab)
         for _, entry in ipairs(pending_entries(session)) do
             if is_visible(session, entry, now) then
                 state.total_count = state.total_count + 1
-                local tab_state = state.tabs[session.tab]
-                if not tab_state then
-                    tab_state = {
-                        count = 0,
-                    }
-                    state.tabs[session.tab] = tab_state
-                end
-                tab_state.count = tab_state.count + 1
             end
         end
     end
 
-    local current = state.tabs[state.current_tab]
-    state.current_tab_count = current and current.count or 0
+    state.current_tab_count = state.total_count
+    state.tabs[state.current_tab] = { count = state.total_count }
     return state
 end
 
 ---@param session pi.Session
 ---@param entry pi.AttentionEntry
 local function emit_requested(session, entry)
-    local state = build_state(session.tab)
-    local tab_state = state.tabs[session.tab] or { count = 0 }
+    local state = build_state()
     pcall(vim.api.nvim_exec_autocmds, "User", {
         pattern = "PiAttentionRequested",
         modeline = false,
         data = {
-            tab = session.tab,
+            tab = session.last_active_tab,
+            session_id = session.id,
             kind = entry.kind,
-            tab_count = tab_state.count,
+            tab_count = state.total_count,
             total_count = state.total_count,
         },
     })
@@ -244,10 +233,9 @@ end
 ---@param session pi.Session
 ---@param entry pi.AttentionEntry
 local function notify_pending(session, entry)
-    local suffix = session.tab == vim.api.nvim_get_current_tabpage() and "" or " in another tab"
     M.notify(
-        session.tab,
-        "Agent needs " .. kind_label(entry.kind) .. suffix .. " — run :PiAttention",
+        session.last_active_tab or vim.api.nvim_get_current_tabpage(),
+        "Agent needs " .. kind_label(entry.kind) .. " — run :PiAttention",
         vim.log.levels.WARN
     )
 end
@@ -545,29 +533,25 @@ end
 ---@param tab pi.TabId
 ---@return pi.Session?, integer?, pi.AttentionEntry?
 local function find_oldest_visible_entry_for_tab(tab)
-    local best_session = nil ---@type pi.Session?
+    local session = require("pi.sessions.manager").get(tab)
     local best_index = nil ---@type integer?
     local best_entry = nil ---@type pi.AttentionEntry?
-
-    for _, session in ipairs(sessions()) do
-        if session.tab == tab then
-            for i, entry in ipairs(pending_entries(session)) do
-                if is_visible(session, entry) and (not best_entry or entry.seq < best_entry.seq) then
-                    best_session = session
-                    best_index = i
-                    best_entry = entry
-                end
-            end
+    if not session then
+        return nil, nil, nil
+    end
+    for i, entry in ipairs(pending_entries(session)) do
+        if is_visible(session, entry) and (not best_entry or entry.seq < best_entry.seq) then
+            best_index = i
+            best_entry = entry
         end
     end
-
-    return best_session, best_index, best_entry
+    return session, best_index, best_entry
 end
 
 ---@param session pi.Session
 ---@param index integer
 ---@param entry pi.AttentionEntry
----@param opts? { switch_tab?: boolean }
+---@param opts? { navigate?: boolean }
 ---@return boolean opened
 ---@return boolean expired
 local function open_pending_entry(session, index, entry, opts)
@@ -581,8 +565,17 @@ local function open_pending_entry(session, index, entry, opts)
         return false, true
     end
 
-    if opts and opts.switch_tab and session.tab ~= vim.api.nvim_get_current_tabpage() then
-        vim.api.nvim_set_current_tabpage(session.tab)
+    if opts and opts.navigate then
+        local target_tab = session.last_active_tab
+        if target_tab and vim.api.nvim_tabpage_is_valid(target_tab) then
+            if target_tab ~= vim.api.nvim_get_current_tabpage() then
+                vim.api.nvim_set_current_tabpage(target_tab)
+            end
+        end
+        local Sessions = require("pi.sessions.manager")
+        if Sessions.get() ~= session and not Sessions.activate(session) then
+            return false, false
+        end
     end
 
     if entry.open() then
@@ -615,7 +608,7 @@ function M.open_next_for_tab(tab)
     end
 end
 
---- Open the oldest queued attention request, switching to its tab if needed.
+--- Open the oldest queued request at its session's last-active tab, or attach the orphan here.
 ---@return boolean opened
 function M.open_next()
     M.dismiss_notification(resolve_tab(nil))
@@ -632,7 +625,7 @@ function M.open_next()
             return false
         end
 
-        local opened, entry_expired = open_pending_entry(session, index, entry, { switch_tab = true })
+        local opened, entry_expired = open_pending_entry(session, index, entry, { navigate = true })
         if opened then
             return true
         end
@@ -653,7 +646,21 @@ function M.clear_session(session)
     request_redraw()
 end
 
---- Count active attention requests for a tab.
+--- Count visible requests owned by one session.
+---@param session pi.Session
+---@return integer
+function M.count_session(session)
+    local count = 0
+    local now = now_ms()
+    for _, entry in ipairs(pending_entries(session)) do
+        if is_visible(session, entry, now) then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+--- Count all active attention requests. The tab argument is retained for API compatibility.
 --- Pass nil or 0 for the current tab.
 ---@param tab? pi.TabId|0
 ---@return integer
@@ -661,7 +668,7 @@ function M.count(tab)
     return build_state(tab).current_tab_count
 end
 
---- Count active attention requests across all tabs.
+--- Count active attention requests globally.
 ---@return integer
 function M.total_count()
     return build_state().total_count

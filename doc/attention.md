@@ -11,7 +11,7 @@ When a request arrives, pi2.nvim decides between showing it immediately and queu
 
 Queued requests can be opened on demand with:
 
-- `:PiAttention` — open the oldest queued request across all tabs, switching to its tab if needed.
+- `:PiAttention` — open the oldest queued request globally. It switches to the session's most recently active tab and selects that session there. If that tab was closed, it selects the orphaned session in the current tab instead.
 - `pi.attention()` — same thing from Lua.
 
 Both are no-ops when there's nothing queued.
@@ -47,10 +47,10 @@ A few Lua functions let you inspect the attention state without opening anything
 ```lua
 local pi = require("pi")
 
-pi.attention_count()         -- pending requests for the current tab
-pi.attention_count(tab_id)   -- pending requests for a specific tab
-pi.attention_total()         -- pending requests across all tabs
-pi.has_attention()           -- boolean shortcut for the current tab
+pi.attention_count()         -- pending requests across all live sessions
+pi.attention_count(tab_id)   -- same global count; tab_id is retained for compatibility
+pi.attention_total()         -- same global count
+pi.has_attention()           -- boolean shortcut for any pending request
 pi.attention_state()         -- full state snapshot
 ```
 
@@ -61,8 +61,9 @@ vim.api.nvim_create_autocmd("User", {
     pattern = "PiAttentionRequested",
     callback = function(event)
         local data = event.data
-        -- data.tab, data.kind ("diff"|"select"|"confirm"|"input"|"editor"),
-        -- data.tab_count, data.total_count
+        -- data.session_id, data.tab (the last-active tab, if still valid),
+        -- data.kind ("diff"|"select"|"confirm"|"input"|"editor"),
+        -- data.tab_count and data.total_count (both global counts)
     end,
 })
 ```

@@ -6,7 +6,10 @@
 ---@class pi.Chat
 ---@field _tab pi.TabId
 ---@field _agent pi.ChatAgent
----@field _layout pi.ChatLayout
+---@field _session_key string Stable frontend session identity used for internal buffer names.
+---@field _layout pi.ChatLayout Active layout for the current tab view.
+---@field _layouts table<pi.TabId, pi.ChatLayout> Per-tab views over shared conversation buffers.
+---@field _layout_mode pi.LayoutMode
 ---@field _history pi.ChatHistory
 ---@field _prompt pi.ChatPrompt
 ---@field _keymaps_set boolean
@@ -66,15 +69,22 @@ local PromptHistory = require("pi.prompt_history")
 ---@param tab pi.TabId
 ---@param mode pi.LayoutMode
 ---@param agent pi.ChatAgent
+---@param session_key string Stable frontend session identity used for internal buffer names.
 ---@return pi.Chat
-function Chat.new(tab, mode, agent)
+function Chat.new(tab, mode, agent, session_key)
+    assert(type(session_key) == "string" and session_key ~= "", "session_key is required")
     local self = setmetatable({}, Chat)
     self._tab = tab
     self._agent = agent
+    self._session_key = session_key
     self._attachments = Attachments.new()
     self._prompt = Prompt.new(tab, self._attachments, true)
     self._history = History.new(tab, true)
+    vim.api.nvim_buf_set_name(self._prompt:buf(), "pi://prompt/" .. session_key)
+    vim.api.nvim_buf_set_name(self._history:buf(), "pi://history/" .. session_key)
+    self._layout_mode = mode
     self._layout = Layout.new(mode, self._history, self._prompt, self._attachments)
+    self._layouts = { [tab] = self._layout }
     self._keymaps_set = false
     self._streaming = false
     self._retrying = false
@@ -105,7 +115,14 @@ function Chat.new(tab, mode, agent)
     ---@type pi.VisionInflight?
     self._vision_inflight = nil
     self._prompt:set_on_bash_mode_change(function(is_bash)
-        self._layout:set_bash_mode(is_bash)
+        for _, layout in pairs(self._layouts) do
+            layout:set_bash_mode(is_bash)
+        end
+    end)
+    self._attachments:set_on_change(function()
+        for _, layout in pairs(self._layouts) do
+            layout:refresh_attachments()
+        end
     end)
     -- The history owns the busy/queue state (it drives the shared spinner
     -- timer for tool headers); the prompt statusline renders it.
@@ -121,6 +138,43 @@ function Chat.new(tab, mode, agent)
     self._prompt:finalize_filetype()
     self._history:finalize_filetype()
     return self
+end
+
+---@param tab pi.TabId
+---@return pi.ChatLayout
+function Chat:_layout_for(tab)
+    local layout = self._layouts[tab]
+    if not layout then
+        layout = Layout.new(self._layout_mode, self._history, self._prompt, self._attachments)
+        self._layouts[tab] = layout
+    end
+    return layout
+end
+
+--- Select this chat's view for a tab without changing shared conversation state.
+---@param tab pi.TabId
+function Chat:select_view(tab)
+    self._tab = tab
+    self._layout = self:_layout_for(tab)
+    self._history:set_win(self._layout:history_win())
+    self._prompt:set_win(self._layout:prompt_win())
+end
+
+--- Close and forget this chat's view for a tab while preserving the session.
+---@param tab pi.TabId
+function Chat:detach_view(tab)
+    local layout = self._layouts[tab]
+    if not layout then
+        return
+    end
+    layout:hide()
+    self._layouts[tab] = nil
+    if self._tab == tab then
+        local attached_tab = next(self._layouts)
+        if attached_tab then
+            self:select_view(attached_tab)
+        end
+    end
 end
 
 function Chat:_set_keymaps()
@@ -382,6 +436,16 @@ function Chat:hide()
     self._layout:hide()
 end
 
+--- Close every per-tab view while preserving shared buffers until clear/delete.
+function Chat:hide_all()
+    if self._zen:is_active() then
+        self._zen:exit()
+    end
+    for _, layout in pairs(self._layouts) do
+        layout:hide()
+    end
+end
+
 --- Handle editor resize. Re-evaluates layout config and updates geometry.
 function Chat:on_resize()
     self._layout:on_resize()
@@ -419,6 +483,7 @@ end
 
 ---@param mode pi.LayoutMode
 function Chat:set_layout(mode)
+    self._layout_mode = mode
     self._layout:set_mode(mode)
     self:refresh_prompt_attention()
 end
@@ -445,11 +510,7 @@ end
 
 ---@return "history"|"prompt"|"attachments"|nil
 function Chat:focus_kind()
-    local current_tab = vim.api.nvim_get_current_tabpage()
     local current_win = vim.api.nvim_get_current_win()
-    if self._tab and self._tab ~= current_tab then
-        return nil
-    end
 
     local history_win = self._layout:history_win()
     if history_win and history_win == current_win then
@@ -1588,7 +1649,9 @@ end
 
 --- Refresh prompt title styling when attention state changes.
 function Chat:refresh_prompt_attention()
-    self._layout:refresh_prompt_attention(require("pi.attention").has_attention(self._tab))
+    for tab, layout in pairs(self._layouts) do
+        layout:refresh_prompt_attention(require("pi.attention").has_attention(tab))
+    end
 end
 
 --- Reset status line usage stats (new session / clear).

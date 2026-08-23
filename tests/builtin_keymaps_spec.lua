@@ -42,7 +42,7 @@ local function new_chat()
         send = function()
             return true
         end,
-    })
+    }, "builtin-keymaps")
 end
 
 ---@param chat pi.Chat

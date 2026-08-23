@@ -16,7 +16,8 @@
 ---@field id string
 
 ---@class pi.Session
----@field tab pi.TabId
+---@field id string Stable frontend identity within the Neovim process.
+---@field last_active_tab pi.TabId Most recent tab where the session was selected; default navigation target.
 ---@field rpc pi.Rpc
 ---@field chat pi.Chat
 ---@field attention pi.SessionAttention
@@ -28,9 +29,11 @@
 ---@field _pending_file_change_args? table<string, table> Pending tool args by tool call id for file-changing tools.
 ---@field _compaction_rebuilding? boolean True while compacted messages are being fetched/replayed.
 ---@field _compaction_event_queue? pi.RpcEvent[] Events received while compacted messages are being fetched/replayed.
+---@field _last_used integer Monotonic activation order for foreground fallback.
 
 ---@class pi.SessionCreateOpts
 ---@field layout? pi.LayoutMode
+---@field new_connection? boolean Retain the current session and run the transition on another RPC.
 
 local M = {}
 
@@ -64,8 +67,12 @@ local function fetch_commands_and_show_startup_block(session)
     end)
 end
 
----@type table<pi.TabId, pi.Session>
+---@type pi.Session[] Global live sessions in stable creation order.
 local sessions = {}
+---@type table<pi.TabId, pi.Session> Selected live session for each tab.
+local bindings = {}
+local next_session_id = 0
+local next_activation_seq = 0
 
 ---@return pi.TabId
 local function current_tab()
@@ -510,74 +517,105 @@ local function tab_cwd(tab)
     return vim.fs.normalize(vim.fn.fnamemodify(cwd, ":p"))
 end
 
---- Get the session for the current tab. Returns nil if none exists.
----@return pi.Session?
-function M.get()
-    local tab = current_tab()
-    return sessions[tab]
+---@param session pi.Session
+local function touch(session)
+    next_activation_seq = next_activation_seq + 1
+    session._last_used = next_activation_seq
 end
 
---- List all active sessions in tabline order.
----
---- Tabpage handles reflect creation order, not position: a tab created while
---- tab 1 is current lands between tabs 1 and 2, and :tabmove reorders tabs
---- without touching handles. Sorting by handle would therefore disagree with
---- the tabline; rank by the visual order of nvim_list_tabpages() instead.
+---@param session pi.Session
+---@param show? boolean
+---@return boolean
+local function activate(session, show)
+    if not vim.tbl_contains(sessions, session) then
+        return false
+    end
+    local tab = current_tab()
+    local previous = bindings[tab]
+    if previous ~= session then
+        if previous then
+            previous.chat:select_view(tab)
+            previous.chat:hide()
+        end
+        bindings[tab] = session
+    end
+    session.chat:select_view(tab)
+    session.last_active_tab = tab
+    touch(session)
+    if show ~= false then
+        session.chat:ensure_shown_and_focus_prompt()
+    end
+    require("pi.ui.sessions").clear_flags(session)
+    require("pi.ui.sessions").request_refresh()
+    return true
+end
+
+--- Select any live session in the current tab.
+---@param session pi.Session
+---@return boolean activated
+function M.activate(session)
+    return activate(session, true)
+end
+
+---@param session pi.Session
+local function remove_session(session)
+    for i = #sessions, 1, -1 do
+        if sessions[i] == session then
+            table.remove(sessions, i)
+            break
+        end
+    end
+    for tab, selected in pairs(bindings) do
+        if selected == session then
+            bindings[tab] = nil
+        end
+    end
+    Attention.clear_session(session)
+    session.rpc:stop()
+    session.chat:hide_all()
+    session.chat:clear()
+end
+
+--- Get the selected session for a tab. Returns nil if none exists.
+---@param tab? pi.TabId Defaults to the current tab.
+---@return pi.Session?
+function M.get(tab)
+    return bindings[tab or current_tab()]
+end
+
+--- List every live session once in stable creation order.
 ---@return pi.Session[]
 function M.list()
-    ---@type table<pi.TabId, integer> visual position per tab
-    local rank = {}
-    for i, tab in ipairs(vim.api.nvim_list_tabpages()) do
-        rank[tab] = i
-    end
-    ---@type pi.Session[]
-    local result = {}
-    for _, session in pairs(sessions) do
-        result[#result + 1] = session
-    end
-    table.sort(result, function(a, b)
-        -- A session whose tab was just closed can linger until the scheduled
-        -- cleanup runs; sort it last instead of crashing on a missing rank.
-        return (rank[a.tab] or math.huge) < (rank[b.tab] or math.huge)
-    end)
-    return result
+    return vim.list_slice(sessions)
 end
 
---- Get or create a session for the current tab.
 ---@param opts? pi.SessionCreateOpts
+---@param activate_now? boolean
 ---@return pi.Session?
-function M.get_or_create(opts)
+local function create_session(opts, activate_now)
     opts = opts or {}
-
     local tab = current_tab()
-
-    local session = sessions[tab]
-    if session then
-        return session
-    end
-
     local cwd = tab_cwd(tab)
     local rpc = Rpc.new(tab, cwd)
-
     if not rpc:start() then
         Notify.error("Failed to start process")
         return nil
     end
 
+    next_session_id = next_session_id + 1
+    local id = tostring(tab) .. ":" .. tostring(next_session_id)
     local layout = opts.layout or Config.resolve_default_layout_mode()
-
     ---@type pi.ChatAgent
     local agent = {
         send = function(msg, callback)
             return rpc:send(msg, callback)
         end,
     }
-
-    local chat = Chat.new(tab, layout, agent)
-
+    local chat = Chat.new(tab, layout, agent, id)
     ---@type pi.Session
-    session = {
-        tab = tab,
+    local session = {
+        id = id,
+        last_active_tab = tab,
         rpc = rpc,
         chat = chat,
         attention = { pending = {} },
@@ -585,48 +623,53 @@ function M.get_or_create(opts)
         system_errors = {},
         cwd = cwd,
         changed_files = {},
+        _last_used = 0,
     }
 
-    -- Prompt history is scoped per workspace: anchor it to the session cwd.
     chat:set_cwd(session.cwd)
-
     rpc:set_handler(function(msg)
         M.handle_event(session, msg)
     end)
-
-    sessions[tab] = session
+    sessions[#sessions + 1] = session
+    if activate_now ~= false then
+        activate(session, false)
+    end
     require("pi.ui.sessions").request_refresh()
-
-    -- Fetch available /commands for completion, highlighting, and system info
     fetch_commands_and_show_startup_block(session)
-
-    -- Fetch initial state for status line (model, thinking level) and
-    -- capture the initial model pin.
     refresh_state_and_pin(session)
-
     return session
 end
 
---- Remove and clean up a session for the current tab.
+--- Get or create the foreground session for the current tab.
+---@param opts? pi.SessionCreateOpts
+---@return pi.Session?
+function M.get_or_create(opts)
+    return M.get() or create_session(opts, true)
+end
+
+--- Stop only the foreground session, then activate the most recently used retained one.
 function M.stop()
-    local tab = current_tab()
-    local session = sessions[tab]
+    local session = M.get()
     if not session then
         return
     end
+    remove_session(session)
 
-    Attention.clear_session(session)
-    session.rpc:stop()
-    session.chat:hide()
-    session.chat:clear()
-
-    sessions[tab] = nil
+    local fallback = sessions[1]
+    for i = 2, #sessions do
+        if sessions[i]._last_used > fallback._last_used then
+            fallback = sessions[i]
+        end
+    end
+    if fallback then
+        activate(fallback, true)
+    end
     require("pi.ui.sessions").request_refresh()
 end
 
 ---@param session pi.Session
 local function start_new_session(session)
-    if sessions[session.tab] ~= session or not session.rpc:is_running() then
+    if M.get() ~= session or not session.rpc:is_running() then
         return
     end
 
@@ -676,9 +719,18 @@ local function start_new_session(session)
     end
 end
 
---- Start a new conversation in the current tab's session.
-function M.new_session()
+--- Start a new conversation in place, or retain the current one on a new connection.
+---@param opts? pi.SessionCreateOpts
+function M.new_session(opts)
+    opts = opts or {}
     local session = M.get()
+    if opts.new_connection then
+        local target = create_session(opts, false)
+        if target then
+            activate(target, true)
+        end
+        return
+    end
     if not session or not session.rpc:is_running() then
         return
     end
@@ -924,7 +976,9 @@ end
 --- Load a session by path: switch_session -> clear chat -> get_messages -> replay.
 ---@param session pi.Session
 ---@param session_path string
-local function load_session(session, session_path)
+---@param opts? { activate_on_success?: boolean }
+local function load_session(session, session_path, opts)
+    opts = opts or {}
     Attention.begin_session_transition(session)
 
     local sent_switch = session.rpc:send({ type = "switch_session", sessionPath = session_path }, function(msg)
@@ -933,6 +987,9 @@ local function load_session(session, session_path)
             vim.schedule(function()
                 Attention.end_session_transition(session, false)
                 Notify.error(msg.error or "Failed to switch session")
+                if opts.activate_on_success then
+                    remove_session(session)
+                end
             end)
             return
         end
@@ -940,6 +997,9 @@ local function load_session(session, session_path)
             vim.schedule(function()
                 Attention.end_session_transition(session, false)
                 Notify.warn("Session switch was cancelled")
+                if opts.activate_on_success then
+                    remove_session(session)
+                end
             end)
             return
         end
@@ -956,7 +1016,9 @@ local function load_session(session, session_path)
             session.changed_files = {}
             session._pending_file_change_args = nil
             session.chat:clear()
-            session.chat:show_loading()
+            if not opts.activate_on_success then
+                session.chat:show_loading()
+            end
         end)
 
         local sent_messages = session.rpc:send({ type = "get_messages" }, function(res)
@@ -965,12 +1027,20 @@ local function load_session(session, session_path)
                 if not res.success then
                     local err = res.error or "Failed to load session messages"
                     Notify.error(err)
-                    session.chat:on_error(err, { pad_top = true, pad_bottom = true })
-                    session.chat:ensure_shown_and_focus_prompt()
+                    if opts.activate_on_success then
+                        remove_session(session)
+                    else
+                        session.chat:on_error(err, { pad_top = true, pad_bottom = true })
+                        session.chat:ensure_shown_and_focus_prompt()
+                    end
                     return
                 end
 
                 local messages = (res.data or {}).messages or {}
+                if opts.activate_on_success and not activate(session, true) then
+                    remove_session(session)
+                    return
+                end
                 -- Fetch commands, show startup block, then replay.
                 CommandsCache.fetch(session.rpc, function(commands)
                     show_startup_block(session, commands)
@@ -981,16 +1051,23 @@ local function load_session(session, session_path)
         end)
         if not sent_messages then
             vim.schedule(function()
-                session.chat:clear()
-                Notify.error("Failed to load session messages")
-                session.chat:on_error("Failed to load session messages", { pad_top = true, pad_bottom = true })
-                session.chat:ensure_shown_and_focus_prompt()
+                if opts.activate_on_success then
+                    remove_session(session)
+                else
+                    session.chat:clear()
+                    Notify.error("Failed to load session messages")
+                    session.chat:on_error("Failed to load session messages", { pad_top = true, pad_bottom = true })
+                    session.chat:ensure_shown_and_focus_prompt()
+                end
             end)
         end
     end)
 
     if not sent_switch then
         Attention.end_session_transition(session, false)
+        if opts.activate_on_success then
+            remove_session(session)
+        end
     end
 end
 
@@ -1037,6 +1114,7 @@ end
 --- Continue the most recent session for the current cwd.
 ---@param opts? pi.SessionCreateOpts
 function M.continue_session(opts)
+    opts = opts or {}
     local session = M.get()
     if not session then
         local session_path = find_continue_session_path(nil)
@@ -1064,7 +1142,7 @@ function M.continue_session(opts)
             end
 
             local state = res.data or {}
-            if not is_empty_session_state(session, state) then
+            if not opts.new_connection and not is_empty_session_state(session, state) then
                 return
             end
 
@@ -1074,8 +1152,15 @@ function M.continue_session(opts)
                 return
             end
 
-            session.chat:show({ loading = true })
-            load_session(session, session_path)
+            if opts.new_connection then
+                local target = create_session(opts, false)
+                if target then
+                    load_session(target, session_path, { activate_on_success = true })
+                end
+            else
+                session.chat:show({ loading = true })
+                load_session(session, session_path)
+            end
         end)
     end)
     if not sent then
@@ -1086,6 +1171,7 @@ end
 --- Show a picker to resume a past session.
 ---@param opts? pi.SessionCreateOpts
 function M.resume_session(opts)
+    opts = opts or {}
     local History = require("pi.sessions.history")
     local sessions_list = History.list()
     if #sessions_list == 0 then
@@ -1178,6 +1264,13 @@ function M.resume_session(opts)
         if not item then
             return
         end
+        if opts.new_connection and M.get() then
+            local target = create_session(opts, false)
+            if target then
+                load_session(target, item.session.path, { activate_on_success = true })
+            end
+            return
+        end
         local session = M.get_or_create(opts)
         if not session then
             return
@@ -1187,20 +1280,31 @@ function M.resume_session(opts)
     end)
 end
 
---- Clean up sessions for closed tabs.
+--- Detach views for closed tabs without stopping their globally live sessions.
 function M.cleanup()
     ---@type table<pi.TabId, boolean>
     local valid_tabs = {}
-    for _, t in ipairs(vim.api.nvim_list_tabpages()) do
-        valid_tabs[t] = true
+    for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
+        valid_tabs[tab] = true
     end
-    for tab, session in pairs(sessions) do
+    local changed = false
+    for tab, session in pairs(bindings) do
         if not valid_tabs[tab] then
-            Attention.clear_session(session)
-            session.rpc:stop()
-            sessions[tab] = nil
-            require("pi.ui.sessions").request_refresh()
+            bindings[tab] = nil
+            session.chat:detach_view(tab)
+            changed = true
         end
+    end
+    if changed then
+        require("pi.ui.sessions").request_refresh()
+    end
+end
+
+--- Stop every live process and clear all bindings during editor shutdown/tests.
+function M.shutdown()
+    bindings = {}
+    for i = #sessions, 1, -1 do
+        remove_session(sessions[i])
     end
 end
 
@@ -1220,6 +1324,7 @@ function M.setup_autocmds()
         callback = function()
             local session = M.get()
             if session then
+                session.chat:select_view(current_tab())
                 require("pi.ui.sessions").clear_flags(session)
             end
         end,
@@ -1227,19 +1332,15 @@ function M.setup_autocmds()
 
     vim.api.nvim_create_autocmd("VimLeavePre", {
         callback = function()
-            for _, session in pairs(sessions) do
-                Attention.clear_session(session)
-                session.rpc:stop()
-            end
+            M.shutdown()
         end,
     })
 
     vim.api.nvim_create_autocmd("VimResized", {
         callback = function()
-            for _, session in pairs(sessions) do
-                if session.chat:is_visible() then
-                    session.chat:on_resize()
-                end
+            local session = M.get()
+            if session and session.chat:is_visible() then
+                session.chat:on_resize()
             end
         end,
     })

@@ -2,11 +2,13 @@
 
 π is session-oriented: every conversation is persisted to disk as it happens, you can leave one in the middle of a turn and pick it up later, and pi2.nvim gives you a few ways to navigate between them.
 
-## One chat per tab
+## Global sessions and tab views
 
-pi2.nvim keeps **one live session per Neovim tabpage**. Two different tabs give you two independent conversations with their own history, prompt buffer, attachments, model, and thinking level. Closing the tab tears the session down, and nothing bleeds across tabs. This is the natural unit of work in Neovim, and it maps cleanly to "one agent per task" — e.g. one tab for an exploratory refactor and another for feature implementation, each with their own context.
+Live π sessions are global Neovim objects. Each tab independently selects at most one session, but any live session can be selected regardless of the tab's cwd, and the same session can be displayed in multiple tabs. A shared session keeps one RPC process, conversation history, prompt, attachments, and model state; each attached tab has its own side/float layout and windows over those shared buffers.
 
-Each session owns an underlying `pi --mode rpc` subprocess (one tab = one session = one process). The process lifecycle and how to stop/abort it are covered in [Health & debugging → Process lifecycle](troubleshooting.md#process-lifecycle).
+Closing a tab removes only that tab's selection and windows. A session selected by no tabs becomes an **orphan**: its process stays alive, background work continues, and it remains in the global live-session registry until explicitly stopped or Neovim exits. Changing `:tcd` also leaves the selected session untouched.
+
+Ordinary transitions keep their established in-place semantics. Add `connection=new` to `:PiNewSession`, `:PiResume`, or `:PiContinue`, or pass `{ new_connection = true }` to the corresponding Lua API, to preserve the current foreground session and prepare another connection. Resume/continue activate the target only after switching and loading its messages succeeds. The process lifecycle and how to stop/abort it are covered in [Health & debugging → Process lifecycle](troubleshooting.md#process-lifecycle).
 
 ## Storage and scoping
 
@@ -22,27 +24,27 @@ where `<agent_dir>` is resolved in this order:
 2. `$PI_CODING_AGENT_DIR` environment variable
 3. `~/.pi/agent` (default)
 
-Crucially, sessions are **scoped to the tab-local working directory**. A new session captures the tab's `:tcd` as a normalized full path and starts its backend there, ignoring any window-local `:lcd`. Sessions started in `~/Dev/project-a` are only visible to continue/resume from that project. Later cwd changes do not redirect an existing session.
+Persisted-session discovery for continue/resume is **scoped to the current tab-local working directory**. New connections use the normalized full `:tcd` captured when they are created and ignore window-local `:lcd`. This does not restrict live-session selection: a tab may display a live session created in another cwd, and later `:tcd` changes neither move nor replace the selected session.
 
 ## Starting, continuing, resuming
 
-There are three ways to open a chat — each honors the usual `layout=side|float` override:
+There are three ways to open a chat. Each honors `layout=side|float`; continue and resume also accept `connection=new`:
 
 | Command | Lua | What it does |
 | --- | --- | --- |
 | `:Pi` | `pi.show()` / `pi.toggle()` | Open the chat. If the current tab has no session yet, starts a fresh conversation. |
-| `:PiContinue` | `pi.continue_session()` | Load the **most recent** session for the current cwd. Skips the session currently live in another tab, so you can continue a different one. |
-| `:PiResume` | `pi.resume_session()` | Open a picker listing **all past sessions for the current cwd**, with their display names, timestamps, and message counts. |
+| `:PiContinue [connection=new]` | `pi.continue_session({ new_connection = true })` | Load the **most recent** other session for the current cwd. Without the option, only an eligible empty foreground session is reused; with it, the foreground session is retained. |
+| `:PiResume [connection=new]` | `pi.resume_session({ new_connection = true })` | Pick a past session for the current cwd. Without the option it replaces in place; with it, the foreground session is retained. |
 
 And mid-session management:
 
 | Command | Lua | What it does |
 | --- | --- | --- |
-| `:PiNewSession` | `pi.new_session()` | Discard the current session in this tab and start a fresh one. If the agent is streaming or retrying, compaction is active, or direct bash is running, asks for confirmation first; cancelling leaves the work untouched. Extensions can also cancel replacement via the `session_before_switch` hook (e.g. to warn about unsaved draft state). |
+| `:PiNewSession [connection=new]` | `pi.new_session({ new_connection = true })` | Without the option, replace in place and confirm before aborting busy work. With it, keep the foreground work running and immediately activate a fresh RPC/Chat. |
 | `:PiTree` | `pi.tree()` | Navigate the session tree: jump back to any past conversation point, optionally summarizing the abandoned branch. See [Session tree navigation](#session-tree-navigation-pitree). |
 | `:PiSessions` | `pi.sessions()` | Toggle the live overview of all active sessions (name + busy/idle/attention). See [Sessions overview](#sessions-overview-pisessions). |
 | `:PiSessionName [name]` | `pi.set_session_name(name?)` | Set a human-readable display name for the current session. Without an argument, opens an input dialog prefilled with the current name. Names appear in the `:PiResume` picker so you can identify long-running conversations at a glance. |
-| `:PiStop` | `pi.stop()` | Tear down the current session entirely, killing the backing `pi --mode rpc` process. Different from `:PiToggleChat`, which just hides the windows while the session keeps running. |
+| `:PiStop` | `pi.stop()` | Tear down the current tab's selected global session. If other live sessions remain, select the most recently used one; otherwise the tab has no π session. |
 
 ## Session tree navigation (:PiTree)
 
@@ -68,15 +70,15 @@ Requires a pi version whose extension API exposes `ctx.navigateTree` — on olde
 
 ## Sessions overview (:PiSessions)
 
-When you run several sessions across tabs, `:PiSessions` gives you a single dashboard of everything that is live. It lists **active sessions only** (one per Neovim tab, in tabline order) with:
+`:PiSessions` currently renders every live RPC session once in stable creation order, independent of tabline position and cwd, with:
 
 - a single **status dot** at the left edge, colored and animated per state: blinking yellow while the agent works (in a background tab), slow-blinking in the compaction color while compacting, steady warning color when the session needs your attention, blinking green when a turn finished while you were in another tab, blinking red when the last turn errored (both consumed — back to idle — when you enter the tab), steady dim when idle, steady error color if the process died,
 - the **session name** right after the dot: the backend session name (`:PiSessionName`), falling back to the first user message, then `(unnamed)`,
-- the **current session** marked on the dot itself: the dot of the tab you're looking at renders in the agent color — steady when idle, blinking while busy (same rhythm as the other dots, keeping the agent color) — while background sessions blink yellow while working. Each tab's view marks its own session and the marker follows tab switches — no extra text or UI elements.
+- the **current tab** marked on its first dot: that dot renders in the agent color — steady when idle, blinking while busy — while other sessions use their status color.
 
 The list is a single shared buffer (filetype `pi-sessions`): every tab that opens it gets its own window on the same buffer, so a status change redraws all open views at once. Updates are event-driven (agent start/end, compaction, session creation/teardown, attention requests, name changes) — nothing polls.
 
-Keys inside the list: `<CR>` / `o` jump to that session's tab and open its chat, `r` renames the session under the cursor (same as `:PiSessionName`, without leaving the list), `R` re-fetches session names, `?` toggles a shortcut help overlay, `q` closes the window.
+The registry and bindings are global, but keys inside this minimal list remain tab-oriented until the identity-aware switching work lands: `<CR>` / `o` still use a row's creation-tab metadata, `r` renames that legacy row target, `R` re-fetches names, `?` toggles help, and `q` closes. Orphan selection and reliable cross-tab row actions are therefore not exposed through `:PiSessions` yet; that switching-surface update is a follow-up.
 
 By default the window follows the current tab's chat layout (a side split when the chat is in side layout, a centered float when it is in float layout); `mode` pins it to one style, and `auto_open` shows the list whenever the chat opens:
 

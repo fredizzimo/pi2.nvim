@@ -3,7 +3,7 @@
 local M = {}
 
 ---@type table<string, string[]>
-local flag_values = { layout = { "side", "float" } }
+local flag_values = { layout = { "side", "float" }, connection = { "new" } }
 
 ---@param args string
 ---@return pi.SessionCreateOpts
@@ -13,6 +13,9 @@ local function parse_flags(args)
     local layout = args:match("layout=(%S+)")
     if layout == "side" or layout == "float" then
         flags.layout = layout
+    end
+    if args:match("connection=(%S+)") == "new" then
+        flags.new_connection = true
     end
     return flags
 end
@@ -72,9 +75,9 @@ function M.setup()
         Pi.attention()
     end, { desc = "Open the next pending π attention request" })
 
-    vim.api.nvim_create_user_command("PiNewSession", function()
-        Pi.new_session()
-    end, { desc = "Start new π session" })
+    vim.api.nvim_create_user_command("PiNewSession", function(cmd)
+        Pi.new_session(parse_flags(cmd.args))
+    end, { nargs = "*", complete = complete_flags, desc = "Start new π session" })
 
     vim.api.nvim_create_user_command("PiTree", function()
         Pi.tree()

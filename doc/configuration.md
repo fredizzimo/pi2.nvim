@@ -207,7 +207,7 @@ require("pi").setup({
     },
 
     -- Sessions overview (:PiSessions): a live list of all active sessions
-    -- (one per tab) — a status dot whose color/animation encodes the state
+    -- in the global registry — a status dot whose color/animation encodes the state
     -- (busy/compacting/attention/done/error/idle/exited) plus the session
     -- name. See doc/sessions.md for details.
     sessions_list = {
@@ -348,7 +348,7 @@ require("pi").setup({
 Notes on a few fields:
 
 - `layout.default`, `layout.side`, and `layout.float` each also accept a **function** returning the value, so you can compute sizes from `vim.o.columns` / `vim.o.lines` at open time. A function-return for `side`/`float` is deep-merged over the defaults, so returning a partial table is fine.
-- `panels.<panel>.name` takes a `fun(tab_id): string` that computes the underlying buffer name per tab — useful for distinguishing multiple π conversations in `:buffers`, statuslines, or tab bars.
+History and prompt buffers are internal and unlisted. Their fixed names are `pi://history/<session-id>` and `pi://prompt/<session-id>`; they do not change with the backend session title and are not configurable. The removed `panels.history.name` and `panels.prompt.name` callbacks now produce a setup error.
 - Several fields (`diff.keys`, `dialog.keys`, `zen.keys`) accept **key specs** — plain strings, `{ key, modes = ... }` tables, or lists of those. See [Keymaps](keymaps.md#key-specs).
 
 ## Project trust

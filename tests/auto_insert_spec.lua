@@ -11,7 +11,7 @@ local function new_chat()
         send = function()
             return true
         end,
-    })
+    }, "auto-insert")
 end
 
 ---@param chat pi.Chat
@@ -139,7 +139,7 @@ describe("automatic prompt insert mode", function()
                 chat._layout:show()
                 vim.cmd = record_insert_commands(commands)
 
-                chat._layout:_refresh_attachments()
+                chat._layout:refresh_attachments()
             end,
         },
         {
