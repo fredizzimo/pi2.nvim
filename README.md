@@ -244,7 +244,7 @@ require("pi").setup({
 | `:PiAbortBash` | Abort the running direct bash (`!`) command |
 | `:PiStop` | Stop the RPC process and close the chat |
 | `:PiAttention` | Open the next queued attention request |
-| `:PiNewSession` | Start a new conversation in the current tab/session |
+| `:PiNewSession` | Start a new conversation, confirming before replacing active agent/retry/compaction/bash work |
 | `:PiTree` | Navigate the session tree: jump back to any past conversation point |
 | `:PiSessions` | Toggle the live sessions overview (all active sessions: name + busy/idle/attention) |
 | `:PiSessionStats` | Show the session stats dashboard: messages, tokens (with cache split), per-model cost breakdown, cache re-billed waste, context usage |

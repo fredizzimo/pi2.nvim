@@ -674,7 +674,7 @@ function M.new_session()
         return
     end
 
-    if not session.chat:is_streaming() then
+    if not session.chat:is_busy() then
         start_new_session(session)
         return
     end

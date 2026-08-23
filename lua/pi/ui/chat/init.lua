@@ -631,6 +631,12 @@ function Chat:is_streaming()
     return self._streaming
 end
 
+--- Whether replacing this chat's session could interrupt active work.
+---@return boolean
+function Chat:is_busy()
+    return self._streaming or self._retrying or self._compacting or self._bash_running
+end
+
 --- Track the core's auto-retry backoff state. While retrying, the double-<Esc>
 --- abort gesture stays live (arming on the first press) even though nothing is
 --- streaming; the second press then sends abort_retry instead of abort.

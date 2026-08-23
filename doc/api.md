@@ -19,7 +19,7 @@ pi.layout()                   -- "side" | "float" | nil
 -- Sessions
 pi.continue_session(opts?)    -- load the most recent session for the current cwd
 pi.resume_session(opts?)      -- pick a past session for the current cwd
-pi.new_session()              -- start a fresh conversation in the current tab
+pi.new_session()              -- start a fresh conversation; confirms before replacing busy work
 pi.tree()                     -- navigate the session tree (:PiTree)
 pi.sessions()                 -- toggle the live sessions overview (:PiSessions)
 pi.session_stats()            -- show the session stats dashboard (:PiSessionStats)
