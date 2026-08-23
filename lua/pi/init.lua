@@ -149,6 +149,51 @@ function M.abort_gesture()
     end
 end
 
+--- Submit the active prompt.
+function M.submit()
+    local session = require("pi.sessions.manager").get()
+    if session then
+        session.chat:submit()
+    end
+end
+
+--- Submit the active prompt as a follow-up.
+function M.submit_follow_up()
+    local session = require("pi.sessions.manager").get()
+    if session then
+        session.chat:submit_follow_up()
+    end
+end
+
+--- Recall the previous prompt-history entry.
+---@return boolean changed
+function M.prompt_history_previous()
+    local session = require("pi.sessions.manager").get()
+    return session ~= nil and session.chat:history_prev() or false
+end
+
+--- Recall the next prompt-history entry.
+---@return boolean changed
+function M.prompt_history_next()
+    local session = require("pi.sessions.manager").get()
+    return session ~= nil and session.chat:history_next() or false
+end
+
+--- Toggle the expandable history block under the cursor.
+---@return boolean changed
+function M.toggle_history_block()
+    local session = require("pi.sessions.manager").get()
+    return session ~= nil and session.chat:toggle_block_under_cursor() or false
+end
+
+--- Remove the attachment under the cursor.
+function M.remove_attachment()
+    local session = require("pi.sessions.manager").get()
+    if session then
+        session.chat:remove_attachment_under_cursor()
+    end
+end
+
 --- Abort the current agent operation.
 function M.abort()
     local session = require("pi.sessions.manager").get()
@@ -239,6 +284,47 @@ end
 --- and line under the cursor, q closes.
 function M.diff_review()
     require("pi.ui.diff_review").open()
+end
+
+--- Open the session-list row under the cursor.
+function M.session_list_open()
+    require("pi.ui.sessions").open_under_cursor()
+end
+
+--- Rename the session-list row under the cursor.
+function M.session_list_rename()
+    require("pi.ui.sessions").rename_under_cursor()
+end
+
+--- Refresh session-list names and redraw.
+function M.session_list_refresh()
+    require("pi.ui.sessions").refresh()
+end
+
+--- Close the session list in the current tab.
+function M.session_list_close()
+    require("pi.ui.sessions").close()
+end
+
+--- Toggle help for the current session-list window.
+function M.session_list_toggle_help()
+    require("pi.ui.sessions").toggle_help()
+end
+
+--- Jump to the file under the cursor in either session diff-review pane.
+function M.diff_review_jump()
+    require("pi.ui.diff_review").jump_under_cursor()
+end
+
+--- Scroll the session diff-review pane.
+---@param keys "<C-f>"|"<C-b>"|"<C-d>"|"<C-u>"
+function M.diff_review_scroll(keys)
+    require("pi.ui.diff_review")._scroll_diff(keys)
+end
+
+--- Close the session diff review.
+function M.diff_review_close()
+    require("pi.ui.diff_review").close()
 end
 
 --- Toggle thinking block visibility.

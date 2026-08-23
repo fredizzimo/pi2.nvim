@@ -493,7 +493,6 @@ local function open_review_windows()
     vim.bo[b].bufhidden = "wipe"
     vim.bo[b].swapfile = false
     vim.bo[b].buflisted = false
-    vim.bo[b].filetype = Ft.diff_review
     vim.bo[b].modifiable = false
     local w = vim.api.nvim_open_win(b, true, {
         relative = "editor",
@@ -523,7 +522,6 @@ local function open_review_windows()
     vim.bo[db].bufhidden = "wipe"
     vim.bo[db].swapfile = false
     vim.bo[db].buflisted = false
-    vim.bo[db].filetype = "diff"
     vim.bo[db].modifiable = false
     local dw = vim.api.nvim_open_win(db, true, {
         relative = "editor",
@@ -547,8 +545,9 @@ local function open_review_windows()
     buf = db
 
     vim.keymap.set("n", "q", M.close, { buffer = db, nowait = true, desc = "Close diff review" })
-    vim.keymap.set("n", "<CR>", jump_to_target, { buffer = db, nowait = true, desc = "Jump to file" })
-    vim.keymap.set("n", "o", jump_to_target, { buffer = db, nowait = true, desc = "Jump to file" })
+    vim.keymap.set("n", "<CR>", M.jump_under_cursor, { buffer = db, nowait = true, desc = "Jump to file" })
+    vim.keymap.set("n", "o", M.jump_under_cursor, { buffer = db, nowait = true, desc = "Jump to file" })
+    vim.bo[db].filetype = "diff"
 end
 
 --- Render the collected sections into the review panel: outer container
@@ -575,8 +574,8 @@ function M.render(rendered, opts)
     pcall(vim.api.nvim_set_current_win, list_win)
 
     vim.keymap.set("n", "q", M.close, { buffer = list_buf, nowait = true, desc = "Close diff review" })
-    vim.keymap.set("n", "<CR>", list_jump, { buffer = list_buf, nowait = true, desc = "Jump to file" })
-    vim.keymap.set("n", "o", list_jump, { buffer = list_buf, nowait = true, desc = "Jump to file" })
+    vim.keymap.set("n", "<CR>", M.jump_under_cursor, { buffer = list_buf, nowait = true, desc = "Jump to file" })
+    vim.keymap.set("n", "o", M.jump_under_cursor, { buffer = list_buf, nowait = true, desc = "Jump to file" })
     vim.keymap.set("n", "<C-f>", function()
         M._scroll_diff("<C-f>")
     end, { buffer = list_buf, nowait = true, desc = "Scroll diff forward" })
@@ -589,6 +588,7 @@ function M.render(rendered, opts)
     vim.keymap.set("n", "<C-u>", function()
         M._scroll_diff("<C-u>")
     end, { buffer = list_buf, nowait = true, desc = "Scroll diff half page up" })
+    vim.bo[list_buf].filetype = Ft.diff_review
     vim.api.nvim_create_autocmd("CursorMoved", {
         buffer = list_buf,
         callback = on_list_cursor_moved,
@@ -723,6 +723,15 @@ list_jump = function()
     end
     M.close()
     open_at(section.abs, line)
+end
+
+--- Jump to the target under the cursor in either review pane.
+function M.jump_under_cursor()
+    if vim.api.nvim_get_current_buf() == list_buf then
+        list_jump()
+    else
+        jump_to_target()
+    end
 end
 
 -- Collection -----------------------------------------------------------------

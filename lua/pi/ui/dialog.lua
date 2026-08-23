@@ -71,7 +71,6 @@ local function open_float(lines, title, opts)
     local buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
     vim.bo[buf].buftype = "nofile"
-    vim.bo[buf].filetype = Ft.dialog
     vim.bo[buf].completefunc = ""
     vim.bo[buf].omnifunc = ""
     vim.bo[buf].modifiable = opts.modifiable or false
@@ -221,6 +220,7 @@ function M.info(opts)
         once = true,
         callback = close,
     })
+    vim.bo[buf].filetype = Ft.dialog
 end
 
 --- Confirm dialog rendered as a Yes/No select through vim.ui.select.
@@ -338,6 +338,7 @@ function M.input(opts, callback)
             resolve(nil)
         end,
     })
+    vim.bo[buf].filetype = Ft.dialog
 end
 
 return M

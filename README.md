@@ -191,7 +191,7 @@ require("pi").setup({
 
 1. Open a project in Neovim.
 2. Run `:Pi`.
-3. Type a prompt and press `<CR>`.
+3. Type a prompt and press `<CR>` (all built-in buffer mappings are overridable via `FileType`; see [Keymaps](doc/keymaps.md#stable-filetypes)).
 4. Mention files with `@path/to/file` or `@path/to/file#L12-20`.
 5. Use `:PiContinue` or `:PiResume` to revisit earlier sessions for the current working directory.
 

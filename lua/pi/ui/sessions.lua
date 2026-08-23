@@ -667,6 +667,27 @@ local function rename_under_cursor()
     end)
 end
 
+--- Open the session under the cursor.
+function M.open_under_cursor()
+    jump_under_cursor()
+end
+
+--- Rename the session under the cursor.
+function M.rename_under_cursor()
+    rename_under_cursor()
+end
+
+--- Refresh all names and redraw the session list.
+function M.refresh()
+    name_cache = setmetatable({}, { __mode = "k" })
+    M._render()
+end
+
+--- Toggle help for the current session-list window.
+function M.toggle_help()
+    toggle_help(vim.api.nvim_get_current_win())
+end
+
 ---@return integer
 local function ensure_buf()
     if buf and vim.api.nvim_buf_is_valid(buf) then
@@ -678,24 +699,19 @@ local function ensure_buf()
     vim.bo[buf].bufhidden = "hide"
     vim.bo[buf].swapfile = false
     vim.bo[buf].buflisted = false
-    vim.bo[buf].filetype = Ft.sessions
     vim.bo[buf].modifiable = false
 
     local map_opts = { buffer = buf, nowait = true }
-    vim.keymap.set("n", "<CR>", jump_under_cursor, vim.tbl_extend("force", map_opts, { desc = "Open this session" }))
-    vim.keymap.set("n", "o", jump_under_cursor, vim.tbl_extend("force", map_opts, { desc = "Open this session" }))
-    vim.keymap.set("n", "r", rename_under_cursor, vim.tbl_extend("force", map_opts, { desc = "Rename this session" }))
-    vim.keymap.set("n", "R", function()
-        name_cache = setmetatable({}, { __mode = "k" })
-        M._render()
-    end, vim.tbl_extend("force", map_opts, { desc = "Refresh session list" }))
+    vim.keymap.set("n", "<CR>", M.open_under_cursor, vim.tbl_extend("force", map_opts, { desc = "Open this session" }))
+    vim.keymap.set("n", "o", M.open_under_cursor, vim.tbl_extend("force", map_opts, { desc = "Open this session" }))
+    vim.keymap.set("n", "r", M.rename_under_cursor, vim.tbl_extend("force", map_opts, { desc = "Rename this session" }))
+    vim.keymap.set("n", "R", M.refresh, vim.tbl_extend("force", map_opts, { desc = "Refresh session list" }))
     vim.keymap.set("n", "q", function()
         M.close()
     end, vim.tbl_extend("force", map_opts, { desc = "Close session list" }))
-    vim.keymap.set("n", "?", function()
-        toggle_help(vim.api.nvim_get_current_win())
-    end, vim.tbl_extend("force", map_opts, { desc = "Toggle help" }))
+    vim.keymap.set("n", "?", M.toggle_help, vim.tbl_extend("force", map_opts, { desc = "Toggle help" }))
 
+    vim.bo[buf].filetype = Ft.sessions
     return buf
 end
 

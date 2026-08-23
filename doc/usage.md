@@ -44,7 +44,7 @@ Each chat contains three panels:
 | `prompt` | `pi-chat-prompt` | Where you type the next message. Multi-line buffer. |
 | `attachments` | `pi-chat-attachments` | Pending image attachments queued for the next message. |
 
-The filetype names are stable — you can target them from your own `FileType` autocmds (see [Keymaps](keymaps.md) for an example). Input and info dialog buffers use the stable `pi-dialog` filetype, so completion plugins can be disabled there without affecting the prompt.
+The filetype names are stable — you can target them from your own `FileType` autocmds (see [Keymaps](keymaps.md) for examples). Built-in buffer mappings are installed before the final filetype event, so your matching buffer-local mappings take precedence while unmodified defaults remain. Input and info dialog buffers use the stable `pi-dialog` filetype, so completion plugins can be disabled there without affecting the prompt.
 
 Use `:PiToggleLayout` to swap `side` ↔ `float` without losing the conversation, and `:PiToggleChat` to hide and re-show the chat windows. Neither stops the agent. To actually shut down the underlying `pi --mode rpc` process for the current tab, use `:PiStop`.
 
@@ -63,7 +63,7 @@ Three buffer-local mappings control submission:
 | `<S-CR>` | insert | Insert a newline |
 
 > [!NOTE]
-> These keys are currently hardcoded. If you'd like them to be configurable, please open an issue.
+> These are fallback defaults, not setup options. Override any of them in a `pi-chat-prompt` `FileType` autocmd. For example, you can map `<S-CR>` to `pi.submit()` and map insert-mode `<CR>` to native `<CR>` newline insertion; see [Keymaps → Stable filetypes](keymaps.md#stable-filetypes).
 
 When the agent is **idle**, `<CR>` and `<A-CR>` behave identically — they both send a regular prompt and start a new turn.
 

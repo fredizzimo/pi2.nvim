@@ -24,6 +24,14 @@ pi.tree()                     -- navigate the session tree (:PiTree)
 pi.sessions()                 -- toggle the live sessions overview (:PiSessions)
 pi.session_stats()            -- show the session stats dashboard (:PiSessionStats)
 pi.diff_review()              -- review the git diff of every file changed this session (:PiDiff)
+pi.session_list_open()        -- open the session-list row under the cursor
+pi.session_list_rename()      -- rename the session-list row under the cursor
+pi.session_list_refresh()     -- refresh names and redraw the session list
+pi.session_list_close()       -- close the session list in the current tab
+pi.session_list_toggle_help() -- toggle help for the current session-list window
+pi.diff_review_jump()         -- jump from either review pane to the file under the cursor
+pi.diff_review_scroll(keys)   -- scroll review diff: <C-f>/<C-b>/<C-d>/<C-u>
+pi.diff_review_close()        -- close the session diff review
 pi.set_session_name(name?)    -- set the session display name; without an arg, opens an
                               -- input dialog prefilled with the current name
 pi.compact(instructions?)     -- manually compact the current session (optional guidance)
@@ -40,7 +48,13 @@ pi.abort_retry()              -- cancel the auto-retry backoff ("Retrying…" st
                               -- takes effect while the core is between retry attempts
 pi.stop()                     -- kill the RPC process and close the chat for the current tab
 
--- Prompt input
+-- Prompt input and contextual built-in actions
+pi.submit()                   -- submit the active prompt (steer while streaming)
+pi.submit_follow_up()         -- submit as a follow-up
+pi.prompt_history_previous()  -- recall the previous prompt-history entry
+pi.prompt_history_next()      -- recall the next prompt-history entry
+pi.toggle_history_block()     -- toggle the expandable history block under the cursor
+pi.remove_attachment()        -- remove the attachment under the cursor
 pi.send_mention(args?, opts?) -- insert an @-mention for the current buffer / selection
 pi.attach_image(path)         -- queue an image file as an attachment
 pi.paste_image()              -- queue an image from the clipboard (requires img-clip.nvim)

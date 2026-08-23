@@ -3,6 +3,7 @@
 ## 2026-08-23
 
 - **CHANGED:** the double-`<Esc>` abort gesture now uses separate plain prompt mappings with mode-specific descriptions, backed by one callback; the insert-mode press exits insert synchronously, preserving the two-physical-press gesture without an expression mapping. New `pi.abort_gesture()` exposes that same timer-backed gesture for custom mappings, while `pi.abort()` remains the separate immediate-abort API.
+- **CHANGED:** every built-in default mapping on plugin-managed buffers is now overridable through normal `FileType` autocmd precedence. π installs defaults before assigning `pi-chat-prompt`, `pi-chat-history`, `pi-chat-attachments`, `pi-dialog`, `pi-sessions`, `pi-diff-review`, or the review's `diff` filetype, so a user buffer-local mapping with the same mode/lhs wins while untouched defaults remain. This supports mappings such as `<S-CR>` → `pi.submit()` with native insert-mode `<CR>` restored for newlines, without adding setup options. New public Lua actions expose submission, prompt-history navigation, block/attachment context actions, session-list row actions, and session diff-review actions for stable remapping; no new `:Pi*` commands were added.
 
 ## 2026-08-20
 

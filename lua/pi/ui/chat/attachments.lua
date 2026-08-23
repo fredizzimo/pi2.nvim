@@ -107,21 +107,26 @@ function Attachments.new()
 
     self._buf = vim.api.nvim_create_buf(false, true)
     vim.bo[self._buf].buftype = "nofile"
-    vim.bo[self._buf].filetype = Ft.attachments
     vim.bo[self._buf].swapfile = false
     vim.bo[self._buf].bufhidden = "hide"
 
     vim.keymap.set("n", "dd", function()
-        self:_remove_at_cursor()
+        self:remove_under_cursor()
     end, { buffer = self._buf, desc = "Remove π attachment" })
     vim.keymap.set("n", "x", function()
-        self:_remove_at_cursor()
+        self:remove_under_cursor()
     end, { buffer = self._buf, desc = "Remove π attachment" })
 
+    vim.bo[self._buf].filetype = Ft.attachments
     return self
 end
 
 function Attachments:_remove_at_cursor()
+    self:remove_under_cursor()
+end
+
+--- Remove the attachment on the current row.
+function Attachments:remove_under_cursor()
     local row = vim.api.nvim_win_get_cursor(0)[1]
     if row <= #self._items then
         self:remove(row)

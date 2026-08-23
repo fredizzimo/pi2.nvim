@@ -56,8 +56,9 @@ end
 
 ---@param tab pi.TabId
 ---@param attachments pi.ChatAttachments
+---@param defer_filetype? boolean
 ---@return pi.ChatPrompt
-function Prompt.new(tab, attachments)
+function Prompt.new(tab, attachments, defer_filetype)
     local self = setmetatable({}, Prompt)
     self._win = nil
     self._attachments = attachments
@@ -71,7 +72,6 @@ function Prompt.new(tab, attachments)
     wipe_stale_buf(name)
     self._buf = vim.api.nvim_create_buf(false, true)
     vim.bo[self._buf].buftype = "nofile"
-    vim.bo[self._buf].filetype = Ft.prompt
     vim.bo[self._buf].swapfile = false
     vim.bo[self._buf].bufhidden = "hide"
     vim.api.nvim_buf_set_name(self._buf, name)
@@ -170,7 +170,16 @@ function Prompt.new(tab, attachments)
         end,
     })
 
+    if not defer_filetype then
+        self:finalize_filetype()
+    end
     return self
+end
+
+--- Assign the final filetype after Chat has installed all built-in mappings.
+--- User FileType autocmds then get normal last-write precedence.
+function Prompt:finalize_filetype()
+    vim.bo[self._buf].filetype = Ft.prompt
 end
 
 ---@return integer

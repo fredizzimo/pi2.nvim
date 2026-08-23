@@ -35,7 +35,7 @@ All three forms are accepted anywhere a key spec is expected. A table is interpr
 
 ## Stable filetypes
 
-Every π buffer gets a stable filetype, so you can target them from your own `FileType` autocmds:
+Every π buffer gets a stable filetype, so you can target it from your own `FileType` autocmds. π installs its built-in buffer-local defaults **before** assigning the final filetype; your `FileType` mappings therefore replace matching defaults per mode and lhs, while every default you do not replace remains available. Global mappings do not suppress π's buffer-local defaults.
 
 | Filetype | Buffer |
 | --- | --- |
@@ -45,6 +45,21 @@ Every π buffer gets a stable filetype, so you can target them from your own `Fi
 | `pi-dialog` | Input and info dialog floats (completion plugins can be disabled here without affecting the prompt) |
 | `pi-sessions` | The [sessions overview](sessions.md#sessions-overview-pisessions) list |
 | `pi-diff-review` | The `:PiDiff` session diff review file list (left area of the panel) |
+| `diff` | The `:PiDiff` session diff review content (right area; standard Neovim filetype) |
+
+For example, this swaps prompt submission to `<S-CR>` and restores native `<CR>` newline insertion:
+
+```lua
+vim.api.nvim_create_autocmd("FileType", {
+    pattern = "pi-chat-prompt",
+    callback = function(event)
+        vim.keymap.set({ "n", "i" }, "<S-CR>", require("pi").submit, { buffer = event.buf })
+        vim.keymap.set("i", "<CR>", "<CR>", { buffer = event.buf })
+    end,
+})
+```
+
+The same rule applies to all built-in mappings in `pi-chat-history`, `pi-chat-attachments`, `pi-dialog`, `pi-sessions`, `pi-diff-review`, and the review's `diff` buffer. Stable `pi.*` actions for replacing contextual defaults are listed in the [Lua API](api.md).
 
 ## Example setup
 

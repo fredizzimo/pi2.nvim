@@ -72,8 +72,8 @@ function Chat.new(tab, mode, agent)
     self._tab = tab
     self._agent = agent
     self._attachments = Attachments.new()
-    self._prompt = Prompt.new(tab, self._attachments)
-    self._history = History.new(tab)
+    self._prompt = Prompt.new(tab, self._attachments, true)
+    self._history = History.new(tab, true)
     self._layout = Layout.new(mode, self._history, self._prompt, self._attachments)
     self._keymaps_set = false
     self._streaming = false
@@ -116,6 +116,10 @@ function Chat.new(tab, mode, agent)
     self._history:set_queue_listener(function(count)
         statusline:set_queue_count(count)
     end)
+
+    self:_set_keymaps()
+    self._prompt:finalize_filetype()
+    self._history:finalize_filetype()
     return self
 end
 
@@ -222,7 +226,6 @@ function Chat:_set_keymaps()
     end, { buffer = pbuf, desc = "Submit π follow-up" })
 
     -- New line
-    -- TODO?: Should be configurable?
     vim.keymap.set("i", "<S-CR>", function()
         vim.api.nvim_put({ "", "" }, "c", false, true)
     end, { buffer = pbuf, desc = "New line" })
@@ -313,15 +316,7 @@ function Chat:_set_keymaps()
 
     -- Toggle collapsible blocks (system preamble, compaction summaries, tool blocks, thinking blocks)
     vim.keymap.set("n", "<Tab>", function()
-        if self._history:toggle_startup_block() then
-            return
-        elseif self._history:toggle_compaction_block() then
-            return
-        elseif self._history:toggle_thinking_block() then
-            return
-        elseif self._history:toggle_tool_block() then
-            return
-        end
+        self:toggle_block_under_cursor()
     end, { buffer = hbuf, desc = "Toggle block under cursor" })
 
     -- Open the file referenced under the cursor (tool path lines, @mentions,
@@ -355,7 +350,6 @@ function Chat:show(opts)
         self:refresh_prompt_attention()
         return
     end
-    self:_set_keymaps()
     if opts and opts.loading then
         self:show_loading()
     else
@@ -564,6 +558,24 @@ function Chat:submit_follow_up()
         return
     end
     self:_send_message(self._streaming and "follow_up" or nil)
+end
+
+--- Toggle the expandable history block under the cursor.
+---@return boolean changed
+function Chat:toggle_block_under_cursor()
+    if self._history:toggle_startup_block() then
+        return true
+    elseif self._history:toggle_compaction_block() then
+        return true
+    elseif self._history:toggle_thinking_block() then
+        return true
+    end
+    return self._history:toggle_tool_block()
+end
+
+--- Remove the attachment under the cursor.
+function Chat:remove_attachment_under_cursor()
+    self._attachments:remove_under_cursor()
 end
 
 ---@return boolean

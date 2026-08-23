@@ -462,8 +462,9 @@ local function highlight_table_pipes(buf, ns_id, row, line)
 end
 
 ---@param tab pi.TabId
+---@param defer_filetype? boolean
 ---@return pi.ChatHistory
-function History.new(tab)
+function History.new(tab, defer_filetype)
     local self = setmetatable({}, History)
     self._win = nil
     self._tab = tab
@@ -531,14 +532,10 @@ function History.new(tab)
     wipe_stale_buf(name)
     self._buf = vim.api.nvim_create_buf(false, true)
     vim.bo[self._buf].buftype = "nofile"
-    vim.bo[self._buf].filetype = Ft.history
     vim.bo[self._buf].swapfile = false
     vim.bo[self._buf].bufhidden = "hide"
     vim.bo[self._buf].modifiable = false
     vim.api.nvim_buf_set_name(self._buf, name)
-
-    -- Optional richer markdown rendering (no-op for the builtin engine).
-    Render.attach_history(self._buf)
 
     -- Follow state: user cursor movement in the history window toggles
     -- auto-follow (see _on_cursor_moved). Buffer-local, so it dies with
@@ -551,7 +548,18 @@ function History.new(tab)
         end,
     })
 
+    if not defer_filetype then
+        self:finalize_filetype()
+    end
     return self
+end
+
+--- Assign the final filetype after Chat has installed all built-in mappings.
+--- User FileType autocmds then get normal last-write precedence.
+function History:finalize_filetype()
+    vim.bo[self._buf].filetype = Ft.history
+    -- Optional richer markdown rendering (no-op for the builtin engine).
+    Render.attach_history(self._buf)
 end
 
 ---@param fn fun()

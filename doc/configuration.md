@@ -2,6 +2,8 @@
 
 All options are optional — `require("pi").setup()` with no arguments gives you the defaults below. This page is the full reference; the [README](../README.md) has a shorter overview of the most common knobs.
 
+Built-in buffer keymaps are intentionally not setup options. Override them with buffer-local mappings in the relevant `FileType` autocmd; π installs defaults first so user mappings win per mode/lhs. See [Keymaps → Stable filetypes](keymaps.md#stable-filetypes).
+
 ```lua
 ---@type pi.Options
 require("pi").setup({
