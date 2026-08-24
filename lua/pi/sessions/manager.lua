@@ -502,6 +502,14 @@ finish_compaction_rebuild = function(session, flush_queue, will_retry)
     end
 end
 
+---@param tab pi.TabId
+---@return string
+local function tab_cwd(tab)
+    local tab_number = vim.api.nvim_tabpage_get_number(tab)
+    local cwd = vim.fn.getcwd(-1, tab_number)
+    return vim.fs.normalize(vim.fn.fnamemodify(cwd, ":p"))
+end
+
 --- Get the session for the current tab. Returns nil if none exists.
 ---@return pi.Session?
 function M.get()
@@ -548,7 +556,8 @@ function M.get_or_create(opts)
         return session
     end
 
-    local rpc = Rpc.new(tab)
+    local cwd = tab_cwd(tab)
+    local rpc = Rpc.new(tab, cwd)
 
     if not rpc:start() then
         Notify.error("Failed to start process")
@@ -574,7 +583,7 @@ function M.get_or_create(opts)
         attention = { pending = {} },
         startup_announcements = {},
         system_errors = {},
-        cwd = vim.fn.getcwd(),
+        cwd = cwd,
         changed_files = {},
     }
 

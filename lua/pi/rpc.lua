@@ -127,6 +127,7 @@
 ---@field _handler fun(msg: pi.RpcEvent)?
 ---@field _pending table<string, fun(msg: pi.RpcEvent)>
 ---@field _tab pi.TabId
+---@field _cwd string? Immutable working directory used to start the backend process.
 ---@field _req_id integer
 ---@field _stdout_parts string[] Chunks of the not-yet-complete trailing stdout line
 local Rpc = {}
@@ -294,13 +295,15 @@ end
 local warned = {}
 
 ---@param tab pi.TabId
+---@param cwd? string
 ---@return pi.Rpc
-function Rpc.new(tab)
+function Rpc.new(tab, cwd)
     local self = setmetatable({}, Rpc)
     self._job_id = nil
     self._handler = nil
     self._pending = {}
     self._tab = tab
+    self._cwd = cwd
     self._req_id = 1
     self._stdout_parts = {}
     return self
@@ -342,6 +345,7 @@ function Rpc:start()
     -- The bundled vision extension reads its configured model from this
     -- runtime file on every input event (config.setup keeps it published).
     self._job_id = vim.fn.jobstart(cmd, {
+        cwd = self._cwd,
         env = { PI_NVIM_VISION_FILE = require("pi.vision").state_path() },
         on_stdout = function(_, data)
             self:_on_stdout(data)

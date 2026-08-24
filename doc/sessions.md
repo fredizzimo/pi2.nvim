@@ -22,7 +22,7 @@ where `<agent_dir>` is resolved in this order:
 2. `$PI_CODING_AGENT_DIR` environment variable
 3. `~/.pi/agent` (default)
 
-Crucially, sessions are **scoped to the current working directory**. Sessions started in `~/Dev/project-a` are only visible to continue/resume when pi2.nvim is running from the same directory. This matches how you'd actually want it: you don't want to accidentally resume an unrelated project's conversation just because you opened a chat in a new tab.
+Crucially, sessions are **scoped to the tab-local working directory**. A new session captures the tab's `:tcd` as a normalized full path and starts its backend there, ignoring any window-local `:lcd`. Sessions started in `~/Dev/project-a` are only visible to continue/resume from that project. Later cwd changes do not redirect an existing session.
 
 ## Starting, continuing, resuming
 
