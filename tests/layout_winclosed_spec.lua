@@ -19,7 +19,7 @@ local function setup_chat()
             return true
         end,
     }, "layout-winclosed")
-    chat:view():ensure_shown_and_focus_prompt()
+    chat:view():show_and_focus()
     return chat
 end
 

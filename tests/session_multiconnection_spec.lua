@@ -143,7 +143,7 @@ local function observe_visibility(session)
     view.hide = function()
         session.hidden = session.hidden + 1
     end
-    view.ensure_shown_and_focus_prompt = function()
+    view.show_and_focus = function()
         session.shown = session.shown + 1
     end
 end

@@ -122,7 +122,7 @@ describe("automatic prompt insert mode", function()
         },
         {
             name = "history redirection follows the configured insert behavior",
-            enabled_commands = { "startinsert", "startinsert" },
+            enabled_commands = { "startinsert" },
             run = function()
                 chat = new_chat()
                 local editor_win = vim.api.nvim_get_current_win()
@@ -147,7 +147,7 @@ describe("automatic prompt insert mode", function()
         },
         {
             name = "zen entry follows the configured insert behavior",
-            enabled_commands = { "startinsert", "startinsert" },
+            enabled_commands = { "startinsert" },
             run = function()
                 chat = new_chat()
                 show_chat(chat)
@@ -158,7 +158,7 @@ describe("automatic prompt insert mode", function()
         },
         {
             name = "clipboard attachment follows the configured insert behavior",
-            enabled_commands = { "startinsert" },
+            enabled_commands = {},
             run = function()
                 chat = new_chat()
                 show_chat(chat)

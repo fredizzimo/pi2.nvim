@@ -290,9 +290,12 @@ function Prompt:focus(cb)
     if not self._win or not vim.api.nvim_win_is_valid(self._win) then
         return
     end
+    local already_focused = vim.api.nvim_get_current_win() == self._win
     vim.api.nvim_set_current_win(self._win)
     vim.schedule(function()
-        if Config.options.prompt.auto_insert ~= false then
+        -- WinEnter owns auto-insert when focus moves into the prompt. If the
+        -- prompt was already current, no WinEnter fires, so request it here.
+        if already_focused and Config.options.prompt.auto_insert ~= false then
             vim.cmd("startinsert")
         end
         if cb then

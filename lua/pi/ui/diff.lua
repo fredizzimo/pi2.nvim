@@ -1288,7 +1288,7 @@ function M.open(payload, callback, opts)
         end
         local session = require("pi.sessions.manager").get()
         if session then
-            session.chat:view():ensure_shown_and_focus_prompt()
+            session.chat:view():show_and_focus()
         end
     end
 

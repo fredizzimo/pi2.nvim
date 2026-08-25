@@ -120,10 +120,11 @@ function M.send(loc, opts)
     if not session then
         return
     end
-    if opts.focus ~= false then
-        session.chat:view():ensure_shown_and_focus_prompt()
+    local view = session.chat:view()
+    if opts.focus == false then
+        view:show()
     else
-        session.chat:view():show()
+        view:show_and_focus()
     end
 
     vim.schedule(function()

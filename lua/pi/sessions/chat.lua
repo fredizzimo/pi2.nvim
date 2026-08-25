@@ -144,7 +144,7 @@ function Chat:_set_keymaps()
     -- Redirect insert-mode keys from history -> prompt
     for _, key in ipairs({ "i", "I", "a", "A", "o", "O", "c", "C" }) do
         vim.keymap.set("n", key, function()
-            self._view:ensure_shown_and_focus_prompt()
+            self._view:show_and_focus()
         end, { buffer = hbuf, desc = "Redirect to π prompt" })
     end
 
@@ -172,9 +172,6 @@ function Chat:_set_keymaps()
                 end
                 if pwin and vim.api.nvim_win_is_valid(pwin) then
                     vim.api.nvim_set_current_win(pwin)
-                    if Config.options.prompt.auto_insert ~= false then
-                        vim.cmd("startinsert")
-                    end
                 end
             end)
         end,

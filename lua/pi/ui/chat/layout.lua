@@ -416,9 +416,6 @@ function Layout:refresh_attachments()
         local was_visible = self:attachments_win() ~= nil
         self:_close_attachments_win()
         vim.api.nvim_set_current_win(self._prompt_win)
-        if Config.options.prompt.auto_insert ~= false then
-            vim.cmd("startinsert")
-        end
         if was_visible then
             if is_float then
                 self:_reposition_float_stack()
@@ -497,11 +494,12 @@ function Layout:_open_in_side_layout()
     local side_cfg = Config.resolve_side_layout()
     local panels = side_cfg.panels
     local w = resolve_side_width()
-    local vsplit_cmd = side_cfg.position == "left" and "topleft" or "botright"
-    vim.cmd(vsplit_cmd .. " " .. w .. "vsplit")
-
-    self._history_win = vim.api.nvim_get_current_win()
-    vim.api.nvim_win_set_buf(self._history_win, self._history:buf())
+    local split = side_cfg.position == "left" and "left" or "right"
+    self._history_win = vim.api.nvim_open_win(self._history:buf(), false, {
+        split = split,
+        win = -1,
+        width = w,
+    })
     set_win_opts(self._history_win, function(win)
         vim.wo[win].winfixwidth = true
         -- Builtin engine: conceallevel=0 because treesitter markdown can't
@@ -518,9 +516,11 @@ function Layout:_open_in_side_layout()
 
     local prompt_winbar = panels.prompt.winbar
     local prompt_h = Prompt.HEIGHT + (prompt_winbar and 1 or 0)
-    vim.cmd("belowright " .. prompt_h .. "split")
-    self._prompt_win = vim.api.nvim_get_current_win()
-    vim.api.nvim_win_set_buf(self._prompt_win, self._prompt:buf())
+    self._prompt_win = vim.api.nvim_open_win(self._prompt:buf(), false, {
+        split = "below",
+        win = self._history_win,
+        height = prompt_h,
+    })
     set_win_opts(self._prompt_win, function(win)
         vim.wo[win].winfixwidth = true
         vim.wo[win].winfixheight = true
@@ -568,7 +568,7 @@ function Layout:_open_in_float_layout()
 
     self._prompt_win = vim.api.nvim_open_win(
         self._prompt:buf(),
-        true,
+        false,
         vim.tbl_deep_extend("force", {
             relative = "editor",
             width = width,

@@ -80,17 +80,15 @@ end
 
 ---@param opts? pi.ChatShowOpts
 function ChatView:show(opts)
-    if not self._layout:show() then
-        self:refresh_prompt_attention()
-        return
-    end
-    if opts and opts.loading then
-        self:show_loading()
-    else
-        self._history:show_loading_startup()
+    local opened = self._layout:show()
+    if opened then
+        if opts and opts.loading then
+            self:show_loading()
+        else
+            self._history:show_loading_startup()
+        end
     end
     self:refresh_prompt_attention()
-    self._prompt:focus()
 end
 
 --- Show a loading placeholder on the empty history buffer.
@@ -111,8 +109,9 @@ function ChatView:focus_prompt(cb)
     end)
 end
 
-function ChatView:ensure_shown_and_focus_prompt()
-    self:show()
+---@param opts? pi.ChatShowOpts
+function ChatView:show_and_focus(opts)
+    self:show(opts)
     self:focus_prompt()
 end
 
@@ -262,13 +261,13 @@ function ChatView:toggle()
     if self:is_visible() then
         self:hide()
     else
-        self:ensure_shown_and_focus_prompt()
+        self:show_and_focus()
     end
 end
 
 function ChatView:zen_toggle()
     if not self:is_visible() then
-        self:ensure_shown_and_focus_prompt()
+        self:show_and_focus()
     end
     self._zen:toggle()
 end

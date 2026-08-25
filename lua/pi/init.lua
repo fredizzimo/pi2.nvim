@@ -15,7 +15,7 @@ local function show_chat(chat, mode)
         view:set_layout(mode)
         view:focus_prompt()
     else
-        view:ensure_shown_and_focus_prompt()
+        view:show_and_focus()
     end
 end
 
@@ -50,7 +50,7 @@ function M.show(opts)
 
     local session = Sessions.get_or_create(opts)
     if session then
-        session.chat:view():ensure_shown_and_focus_prompt()
+        show_chat(session.chat)
     end
 end
 
@@ -63,7 +63,7 @@ function M.toggle(opts)
     if not existing then
         local session = Sessions.get_or_create(opts)
         if session then
-            session.chat:view():ensure_shown_and_focus_prompt()
+            show_chat(session.chat)
         end
         return
     end

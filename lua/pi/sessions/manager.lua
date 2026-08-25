@@ -543,7 +543,7 @@ local function activate(session, show)
     session.last_active_tab = tab
     touch(session)
     if show ~= false then
-        session.chat:view():ensure_shown_and_focus_prompt()
+        session.chat:view():show_and_focus()
     end
     require("pi.ui.sessions").clear_flags(session)
     require("pi.ui.sessions").request_refresh()
@@ -949,7 +949,6 @@ function M.reload_messages(session)
                 local err = res.error or "Failed to load session messages"
                 Notify.error(err)
                 session.chat:on_error(err, { pad_top = true, pad_bottom = true })
-                session.chat:view():ensure_shown_and_focus_prompt()
                 return
             end
 
@@ -959,7 +958,6 @@ function M.reload_messages(session)
                 show_startup_block(session, commands)
                 replay_messages(session, messages)
                 M.refresh_state(session)
-                session.chat:view():ensure_shown_and_focus_prompt()
             end)
         end)
     end)
@@ -968,7 +966,6 @@ function M.reload_messages(session)
             session.chat:clear()
             Notify.error("Failed to load session messages")
             session.chat:on_error("Failed to load session messages", { pad_top = true, pad_bottom = true })
-            session.chat:view():ensure_shown_and_focus_prompt()
         end)
     end
 end
@@ -1031,7 +1028,6 @@ local function load_session(session, session_path, opts)
                         remove_session(session)
                     else
                         session.chat:on_error(err, { pad_top = true, pad_bottom = true })
-                        session.chat:view():ensure_shown_and_focus_prompt()
                     end
                     return
                 end
@@ -1045,7 +1041,6 @@ local function load_session(session, session_path, opts)
                 CommandsCache.fetch(session.rpc, function(commands)
                     show_startup_block(session, commands)
                     replay_messages(session, messages)
-                    session.chat:view():ensure_shown_and_focus_prompt()
                 end)
             end)
         end)
@@ -1057,7 +1052,6 @@ local function load_session(session, session_path, opts)
                     session.chat:clear()
                     Notify.error("Failed to load session messages")
                     session.chat:on_error("Failed to load session messages", { pad_top = true, pad_bottom = true })
-                    session.chat:view():ensure_shown_and_focus_prompt()
                 end
             end)
         end
@@ -1108,7 +1102,7 @@ end
 ---@param session pi.Session
 local function show_no_previous_sessions(session)
     Notify.info("No previous sessions found")
-    session.chat:view():ensure_shown_and_focus_prompt()
+    session.chat:view():show_and_focus()
 end
 
 --- Continue the most recent session for the current cwd.
@@ -1126,7 +1120,7 @@ function M.continue_session(opts)
             show_no_previous_sessions(session)
             return
         end
-        session.chat:view():show({ loading = true })
+        session.chat:view():show_and_focus({ loading = true })
         load_session(session, session_path)
         return
     end
@@ -1158,7 +1152,7 @@ function M.continue_session(opts)
                     load_session(target, session_path, { activate_on_success = true })
                 end
             else
-                session.chat:view():show({ loading = true })
+                session.chat:view():show_and_focus({ loading = true })
                 load_session(session, session_path)
             end
         end)
@@ -1275,7 +1269,7 @@ function M.resume_session(opts)
         if not session then
             return
         end
-        session.chat:view():show({ loading = true })
+        session.chat:view():show_and_focus({ loading = true })
         load_session(session, item.session.path)
     end)
 end
