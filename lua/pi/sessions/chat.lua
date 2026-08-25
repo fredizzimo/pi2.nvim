@@ -1,4 +1,4 @@
---- Chat UI orchestration — layout, window management, and wiring.
+--- Session-owned conversation state, event rendering, and transitional view wiring.
 
 ---@class pi.ChatAgent
 ---@field send fun(msg: pi.RpcCommand, callback?: fun(res: pi.RpcEvent)): boolean?

@@ -1,4 +1,4 @@
-local Chat = require("pi.ui.chat")
+local Chat = require("pi.sessions.chat")
 local Manager = require("pi.sessions.manager")
 local Pi = require("pi")
 

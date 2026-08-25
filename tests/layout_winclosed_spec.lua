@@ -7,7 +7,7 @@
 -- prompt balloons and history stays compressed until the next text change.
 -- The WinClosed handler must pin both back immediately.
 
-local Chat = require("pi.ui.chat")
+local Chat = require("pi.sessions.chat")
 
 local TAB = 874
 

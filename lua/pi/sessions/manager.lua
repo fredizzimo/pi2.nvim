@@ -38,7 +38,7 @@
 local M = {}
 
 local Rpc = require("pi.rpc")
-local Chat = require("pi.ui.chat")
+local Chat = require("pi.sessions.chat")
 local Config = require("pi.config")
 local Startup = require("pi.startup")
 local Notify = require("pi.notify")

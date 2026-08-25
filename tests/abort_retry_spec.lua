@@ -4,7 +4,7 @@
 -- separate `_retrying` flag, and the second <Esc> must send abort_retry (it
 -- only cancels the backoff) instead of abort.
 
-local Chat = require("pi.ui.chat")
+local Chat = require("pi.sessions.chat")
 local Config = require("pi.config")
 local Manager = require("pi.sessions.manager")
 

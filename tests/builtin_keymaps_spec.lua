@@ -1,5 +1,5 @@
 local Attachments = require("pi.ui.chat.attachments")
-local Chat = require("pi.ui.chat")
+local Chat = require("pi.sessions.chat")
 local Dialog = require("pi.ui.dialog")
 local DiffReview = require("pi.ui.diff_review")
 local Ft = require("pi.filetypes")

@@ -8,7 +8,7 @@
 -- * vision block rendering, auto-collapse and pending preview row.
 
 local Config = require("pi.config")
-local Chat = require("pi.ui.chat")
+local Chat = require("pi.sessions.chat")
 local History = require("pi.ui.chat.history")
 local Vision = require("pi.vision")
 local Extension = require("pi.ui.extension")
