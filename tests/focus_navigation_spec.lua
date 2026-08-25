@@ -19,7 +19,7 @@ end
 
 ---@param chat pi.Chat
 local function delete_chat(chat)
-    chat._layout:hide()
+    chat:hide()
     pcall(vim.api.nvim_buf_delete, chat._attachments:buf(), { force = true })
     pcall(vim.api.nvim_buf_delete, chat._history:buf(), { force = true })
     pcall(vim.api.nvim_buf_delete, chat._prompt:buf(), { force = true })
@@ -66,11 +66,11 @@ describe("layout-aware chat focus navigation", function()
     describe("in float layout", function()
         it("moves through every adjacent visible panel", function()
             chat = new_chat("float")
-            chat._layout:show()
+            chat:view():show()
             add_attachment(chat)
-            local history = assert(chat._layout:history_win())
-            local prompt = assert(chat._layout:prompt_win())
-            local attachments = assert(chat._layout:attachments_win())
+            local history = assert(chat:view():history_win())
+            local prompt = assert(chat:view():prompt_win())
+            local attachments = assert(chat:view():attachments_win())
 
             focus(history)
             Pi.focus_down()
@@ -85,10 +85,10 @@ describe("layout-aware chat focus navigation", function()
 
         it("uses only panels that are visible", function()
             chat = new_chat("float")
-            chat._layout:show()
-            local history = assert(chat._layout:history_win())
-            local prompt = assert(chat._layout:prompt_win())
-            assert.is_nil(chat._layout:attachments_win())
+            chat:view():show()
+            local history = assert(chat:view():history_win())
+            local prompt = assert(chat:view():prompt_win())
+            assert.is_nil(chat:view():attachments_win())
 
             focus(history)
             Pi.focus_down()
@@ -99,10 +99,10 @@ describe("layout-aware chat focus navigation", function()
 
         it("delegates to native navigation at the stack boundaries", function()
             chat = new_chat("float")
-            chat._layout:show()
+            chat:view():show()
             add_attachment(chat)
-            local history = assert(chat._layout:history_win())
-            local attachments = assert(chat._layout:attachments_win())
+            local history = assert(chat:view():history_win())
+            local attachments = assert(chat:view():attachments_win())
             local commands = {}
 
             focus(history)
@@ -123,8 +123,8 @@ describe("layout-aware chat focus navigation", function()
 
     it("delegates side layout navigation to native window commands", function()
         chat = new_chat("side")
-        chat._layout:show()
-        local prompt = assert(chat._layout:prompt_win())
+        chat:view():show()
+        local prompt = assert(chat:view():prompt_win())
         local commands = {}
 
         focus(prompt)
@@ -140,7 +140,7 @@ describe("layout-aware chat focus navigation", function()
     it("delegates navigation outside the active chat panels", function()
         chat = new_chat("float")
         local editor = vim.api.nvim_get_current_win()
-        chat._layout:show()
+        chat:view():show()
         local commands = {}
 
         focus(editor)

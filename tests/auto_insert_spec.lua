@@ -16,10 +16,7 @@ end
 
 ---@param chat pi.Chat
 local function delete_chat(chat)
-    if chat._zen:is_active() then
-        chat._zen:exit()
-    end
-    chat._layout:hide()
+    chat:hide()
     pcall(vim.api.nvim_buf_delete, chat._attachments:buf(), { force = true })
     pcall(vim.api.nvim_buf_delete, chat._history:buf(), { force = true })
     pcall(vim.api.nvim_buf_delete, chat._prompt:buf(), { force = true })
@@ -74,7 +71,7 @@ describe("automatic prompt insert mode", function()
         Config.options.prompt = vim.tbl_deep_extend("force", {}, original_prompt, { auto_insert = true })
         chat = new_chat()
         local editor_win = vim.api.nvim_get_current_win()
-        chat._layout:show()
+        chat:view():show()
         local prompt_win = assert(chat:prompt_win())
         vim.api.nvim_set_current_win(editor_win)
         chat._prompt._resume_insert = "eol"
@@ -96,7 +93,7 @@ describe("automatic prompt insert mode", function()
             enabled_commands = { "startinsert" },
             run = function()
                 chat = new_chat()
-                chat._layout:show()
+                chat:view():show()
                 vim.cmd = record_insert_commands(commands)
 
                 chat._prompt:focus()
@@ -108,7 +105,7 @@ describe("automatic prompt insert mode", function()
             run = function()
                 chat = new_chat()
                 local editor_win = vim.api.nvim_get_current_win()
-                chat._layout:show()
+                chat:view():show()
                 local prompt_win = assert(chat:prompt_win())
                 vim.api.nvim_set_current_win(editor_win)
                 chat._prompt._resume_insert = "eol"
@@ -123,8 +120,8 @@ describe("automatic prompt insert mode", function()
             run = function()
                 chat = new_chat()
                 local editor_win = vim.api.nvim_get_current_win()
-                chat._layout:show()
-                local history_win = assert(chat._layout:history_win())
+                chat:view():show()
+                local history_win = assert(chat:view():history_win())
                 vim.api.nvim_set_current_win(editor_win)
                 vim.cmd = record_insert_commands(commands)
 
@@ -136,10 +133,10 @@ describe("automatic prompt insert mode", function()
             enabled_commands = { "startinsert" },
             run = function()
                 chat = new_chat()
-                chat._layout:show()
+                chat:view():show()
                 vim.cmd = record_insert_commands(commands)
 
-                chat._layout:refresh_attachments()
+                chat:view():refresh_attachments()
             end,
         },
         {
@@ -147,10 +144,10 @@ describe("automatic prompt insert mode", function()
             enabled_commands = { "startinsert", "startinsert" },
             run = function()
                 chat = new_chat()
-                chat._layout:show()
+                chat:view():show()
                 vim.cmd = record_insert_commands(commands)
 
-                chat._zen:enter()
+                chat:zen_toggle()
             end,
         },
         {
@@ -158,7 +155,7 @@ describe("automatic prompt insert mode", function()
             enabled_commands = { "startinsert", "startinsert" },
             run = function()
                 chat = new_chat()
-                chat._layout:show()
+                chat:view():show()
                 chat.attach_from_clipboard = function()
                     return true
                 end

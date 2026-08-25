@@ -4,12 +4,9 @@
 ---@field send fun(msg: pi.RpcCommand, callback?: fun(res: pi.RpcEvent)): boolean?
 
 ---@class pi.Chat
----@field _tab pi.TabId
 ---@field _agent pi.ChatAgent
 ---@field _session_key string Stable frontend session identity used for internal buffer names.
----@field _layout pi.ChatLayout Active layout for the current tab view.
----@field _layouts table<pi.TabId, pi.ChatLayout> Per-tab views over shared conversation buffers.
----@field _layout_mode pi.LayoutMode
+---@field _view pi.ChatView Transitional view-side controller.
 ---@field _history pi.ChatHistory
 ---@field _prompt pi.ChatPrompt
 ---@field _keymaps_set boolean
@@ -30,7 +27,6 @@
 ---@field _done_verb string?
 ---@field _last_turn_stop_reason "aborted"|"error"|nil
 ---@field _attachments pi.ChatAttachments
----@field _zen pi.Zen
 ---@field _bash_running boolean
 ---@field _bash_req_id string?
 ---@field _bash_req_counter integer
@@ -40,7 +36,7 @@ Chat.__index = Chat
 local Config = require("pi.config")
 local Notify = require("pi.notify")
 local CommandsCache = require("pi.cache.commands")
-local Layout = require("pi.ui.chat.layout")
+local ChatView = require("pi.ui.chat.view")
 local Attention = require("pi.attention")
 local History = require("pi.ui.chat.history")
 local Render = require("pi.ui.render")
@@ -48,7 +44,6 @@ local Prompt = require("pi.ui.chat.prompt")
 local Attachments = require("pi.ui.chat.attachments")
 local Mentions = require("pi.ui.chat.mentions")
 local Vision = require("pi.vision")
-local Zen = require("pi.ui.chat.zen")
 local PromptHistory = require("pi.prompt_history")
 
 ---@class pi.CompactionQueuedMessage
@@ -74,7 +69,6 @@ local PromptHistory = require("pi.prompt_history")
 function Chat.new(tab, mode, agent, session_key)
     assert(type(session_key) == "string" and session_key ~= "", "session_key is required")
     local self = setmetatable({}, Chat)
-    self._tab = tab
     self._agent = agent
     self._session_key = session_key
     self._attachments = Attachments.new()
@@ -82,9 +76,7 @@ function Chat.new(tab, mode, agent, session_key)
     self._history = History.new(tab, true)
     vim.api.nvim_buf_set_name(self._prompt:buf(), "pi://prompt/" .. session_key)
     vim.api.nvim_buf_set_name(self._history:buf(), "pi://history/" .. session_key)
-    self._layout_mode = mode
-    self._layout = Layout.new(mode, self._history, self._prompt, self._attachments)
-    self._layouts = { [tab] = self._layout }
+    self._view = ChatView.new(tab, mode, self._history, self._prompt, self._attachments)
     self._keymaps_set = false
     self._streaming = false
     self._retrying = false
@@ -102,7 +94,6 @@ function Chat.new(tab, mode, agent, session_key)
     self._active_verb = nil
     self._done_verb = nil
     self._last_turn_stop_reason = nil
-    self._zen = Zen.new(self._prompt)
     self._prompt_history = nil
     self._prompt_nav = nil
     self._cwd = nil
@@ -115,14 +106,10 @@ function Chat.new(tab, mode, agent, session_key)
     ---@type pi.VisionInflight?
     self._vision_inflight = nil
     self._prompt:set_on_bash_mode_change(function(is_bash)
-        for _, layout in pairs(self._layouts) do
-            layout:set_bash_mode(is_bash)
-        end
+        self._view:set_bash_mode(is_bash)
     end)
     self._attachments:set_on_change(function()
-        for _, layout in pairs(self._layouts) do
-            layout:refresh_attachments()
-        end
+        self._view:refresh_attachments()
     end)
     -- The history owns the busy/queue state (it drives the shared spinner
     -- timer for tool headers); the prompt statusline renders it.
@@ -140,41 +127,21 @@ function Chat.new(tab, mode, agent, session_key)
     return self
 end
 
----@param tab pi.TabId
----@return pi.ChatLayout
-function Chat:_layout_for(tab)
-    local layout = self._layouts[tab]
-    if not layout then
-        layout = Layout.new(self._layout_mode, self._history, self._prompt, self._attachments)
-        self._layouts[tab] = layout
-    end
-    return layout
+---@return pi.ChatView
+function Chat:view()
+    return self._view
 end
 
 --- Select this chat's view for a tab without changing shared conversation state.
 ---@param tab pi.TabId
 function Chat:select_view(tab)
-    self._tab = tab
-    self._layout = self:_layout_for(tab)
-    self._history:set_win(self._layout:history_win())
-    self._prompt:set_win(self._layout:prompt_win())
+    self._view:select(tab)
 end
 
 --- Close and forget this chat's view for a tab while preserving the session.
 ---@param tab pi.TabId
 function Chat:detach_view(tab)
-    local layout = self._layouts[tab]
-    if not layout then
-        return
-    end
-    layout:hide()
-    self._layouts[tab] = nil
-    if self._tab == tab then
-        local attached_tab = next(self._layouts)
-        if attached_tab then
-            self:select_view(attached_tab)
-        end
-    end
+    self._view:detach(tab)
 end
 
 function Chat:_set_keymaps()
@@ -197,11 +164,11 @@ function Chat:_set_keymaps()
     vim.api.nvim_create_autocmd("WinEnter", {
         buffer = hbuf,
         callback = function()
-            if self._layout:mode() == "float" then
+            if self._view:layout() == "float" then
                 return
             end
 
-            local pwin = self._layout:prompt_win()
+            local pwin = self._view:prompt_win()
             local prev = vim.fn.win_getid(vim.fn.winnr("#"))
             if prev == pwin then
                 return
@@ -209,7 +176,7 @@ function Chat:_set_keymaps()
 
             local entered_win = vim.api.nvim_get_current_win()
             vim.schedule(function()
-                if self._layout:mode() == "float" then
+                if self._view:layout() == "float" then
                     return
                 end
                 if vim.api.nvim_get_current_win() ~= entered_win then
@@ -235,7 +202,7 @@ function Chat:_set_keymaps()
                 if buf ~= pbuf then
                     return
                 end
-                Attention.dismiss_notification(self._tab)
+                Attention.dismiss_notification(self._view:tab())
                 self:_auto_dispatch_attention_on_prompt_focus()
                 if vim.api.nvim_get_current_buf() ~= pbuf then
                     return
@@ -403,7 +370,7 @@ end
 
 ---@param opts? pi.ChatShowOpts
 function Chat:show(opts)
-    if not self._layout:show() then
+    if not self._view:show() then
         -- already shown
         self:refresh_prompt_attention()
         return
@@ -430,32 +397,24 @@ function Chat:show_loading()
 end
 
 function Chat:hide()
-    if self._zen:is_active() then
-        self._zen:exit()
-    end
-    self._layout:hide()
+    self._view:hide()
 end
 
 --- Close every per-tab view while preserving shared buffers until clear/delete.
 function Chat:hide_all()
-    if self._zen:is_active() then
-        self._zen:exit()
-    end
-    for _, layout in pairs(self._layouts) do
-        layout:hide()
-    end
+    self._view:hide_all()
 end
 
 --- Handle editor resize. Re-evaluates layout config and updates geometry.
 function Chat:on_resize()
-    self._layout:on_resize()
+    self._view:on_resize()
     self:refresh_prompt_attention()
 end
 
 ---@param cb? fun()
 function Chat:toggle_layout(cb)
     self._prompt._resume_insert = nil
-    self._layout:toggle()
+    self._view:toggle_layout()
     self:refresh_prompt_attention()
 
     -- Determine how to re-enter insert mode based on the normal-mode
@@ -464,7 +423,7 @@ function Chat:toggle_layout(cb)
     --   eol (on or past last char) → startinsert!  (A)
     --   bol (col 0)                → startinsert   (no shift happened)
     --   mid                        → normal! l + startinsert
-    local pwin = self._layout:prompt_win()
+    local pwin = self._view:prompt_win()
     if pwin then
         local cur = vim.api.nvim_win_get_cursor(pwin)
         local line = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(pwin), cur[1] - 1, cur[1], false)[1] or ""
@@ -483,19 +442,18 @@ end
 
 ---@param mode pi.LayoutMode
 function Chat:set_layout(mode)
-    self._layout_mode = mode
-    self._layout:set_mode(mode)
+    self._view:set_layout(mode)
     self:refresh_prompt_attention()
 end
 
 ---@return pi.LayoutMode
 function Chat:layout()
-    return self._layout:mode()
+    return self._view:layout()
 end
 
 ---@return boolean
 function Chat:is_visible()
-    return self._layout:is_visible()
+    return self._view:is_visible()
 end
 
 ---@return integer
@@ -505,29 +463,12 @@ end
 
 ---@return integer?
 function Chat:prompt_win()
-    return self._layout:prompt_win()
+    return self._view:prompt_win()
 end
 
 ---@return "history"|"prompt"|"attachments"|nil
 function Chat:focus_kind()
-    local current_win = vim.api.nvim_get_current_win()
-
-    local history_win = self._layout:history_win()
-    if history_win and history_win == current_win then
-        return "history"
-    end
-
-    local prompt_win = self._layout:prompt_win()
-    if prompt_win and prompt_win == current_win then
-        return "prompt"
-    end
-
-    local attachments_win = self._layout:attachments_win()
-    if attachments_win and attachments_win == current_win then
-        return "attachments"
-    end
-
-    return nil
+    return self._view:focus_kind()
 end
 
 ---@return boolean
@@ -554,7 +495,7 @@ function Chat:_auto_dispatch_attention_on_prompt_focus()
     if not self:has_prompt_focus() or self:has_draft() then
         return false
     end
-    return require("pi.attention").open_next_for_tab(self._tab)
+    return require("pi.attention").open_next_for_tab(self._view:tab())
 end
 
 ---@param cb? fun()
@@ -572,51 +513,17 @@ function Chat:ensure_shown_and_focus_prompt()
 end
 
 function Chat:focus_history()
-    local hwin = self._layout:history_win()
-    if hwin then
-        vim.api.nvim_set_current_win(hwin)
-    end
+    self._view:focus_history()
 end
 
 function Chat:focus_attachments()
-    local awin = self._layout:attachments_win()
-    if awin then
-        vim.api.nvim_set_current_win(awin)
-    end
+    self._view:focus_attachments()
 end
 
 ---@param offset -1|1
 ---@return boolean handled
 function Chat:_focus_relative(offset)
-    if self._layout:mode() ~= "float" then
-        return false
-    end
-
-    local current_kind = self:focus_kind()
-    if not current_kind then
-        return false
-    end
-
-    local panels = {
-        { kind = "history", win = self._layout:history_win() },
-        { kind = "prompt", win = self._layout:prompt_win() },
-        { kind = "attachments", win = self._layout:attachments_win() },
-    }
-    local visible = vim.tbl_filter(function(panel)
-        return panel.win ~= nil
-    end, panels)
-
-    for index, panel in ipairs(visible) do
-        if panel.kind == current_kind then
-            local target = visible[index + offset]
-            if not target then
-                return false
-            end
-            vim.api.nvim_set_current_win(target.win)
-            return true
-        end
-    end
-    return false
+    return self._view:focus_relative(offset)
 end
 
 ---@return boolean handled
@@ -630,8 +537,8 @@ function Chat:focus_down()
 end
 
 function Chat:toggle()
-    if self._layout:is_visible() then
-        self._layout:hide()
+    if self._view:is_visible() then
+        self._view:hide()
     else
         self:ensure_shown_and_focus_prompt()
     end
@@ -639,15 +546,15 @@ end
 
 --- Toggle zen mode (full-screen prompt float).
 function Chat:zen_toggle()
-    if not self._layout:is_visible() then
+    if not self._view:is_visible() then
         self:ensure_shown_and_focus_prompt()
     end
-    self._zen:toggle()
+    self._view:zen_toggle()
 end
 
 ---@return boolean
 function Chat:zen_active()
-    return self._zen:is_active()
+    return self._view:zen_active()
 end
 
 --- Submit the prompt. When streaming, sends as a steer (interrupt); otherwise regular prompt.
@@ -901,9 +808,7 @@ function Chat:_queue_compaction_message(mode)
         return
     end
 
-    if self._zen:is_active() then
-        self._zen:exit()
-    end
+    self._view:exit_zen()
 
     self._prompt:clear_text()
     local attachments = image_count > 0 and self._attachments:get() or nil
@@ -1121,9 +1026,7 @@ function Chat:_send_message(queue_type)
     end
 
     -- Exit zen mode before sending so the user returns to normal chat.
-    if self._zen:is_active() then
-        self._zen:exit()
-    end
+    self._view:exit_zen()
 
     self._prompt:clear_text()
 
@@ -1206,9 +1109,7 @@ function Chat:_send_bash(raw_text, command, exclude)
         self._prompt_nav:reset()
     end
 
-    if self._zen:is_active() then
-        self._zen:exit()
-    end
+    self._view:exit_zen()
 
     if self._attachments:count() > 0 then
         Notify.warn("Attachments are not supported with bash commands; discarding them")
@@ -1218,7 +1119,7 @@ function Chat:_send_bash(raw_text, command, exclude)
     self._prompt:clear_text()
 
     self._bash_req_counter = self._bash_req_counter + 1
-    local req_id = self._tab .. ":bash:" .. self._bash_req_counter
+    local req_id = self._view:tab() .. ":bash:" .. self._bash_req_counter
     self._bash_running = true
     self._bash_req_id = req_id
 
@@ -1433,7 +1334,7 @@ function Chat:on_agent_end()
     if not self:has_prompt_focus() then
         local attention_config = Config.options.attention
         if attention_config and attention_config.notify_on_completion then
-            Attention.notify(self._tab, "Agent finished - waiting for your input", vim.log.levels.INFO)
+            Attention.notify(self._view:tab(), "Agent finished - waiting for your input", vim.log.levels.INFO)
         end
     end
 end
@@ -1649,9 +1550,7 @@ end
 
 --- Refresh prompt title styling when attention state changes.
 function Chat:refresh_prompt_attention()
-    for tab, layout in pairs(self._layouts) do
-        layout:refresh_prompt_attention(require("pi.attention").has_attention(tab))
-    end
+    self._view:refresh_prompt_attention(require("pi.attention").has_attention)
 end
 
 --- Reset status line usage stats (new session / clear).

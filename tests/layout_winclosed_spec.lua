@@ -26,7 +26,7 @@ end
 --- Close π's windows and every split window the tests opened, keeping the
 --- original main window, so tests stay hermetic.
 local function teardown_chat(chat)
-    chat._layout:hide()
+    chat:hide()
     pcall(vim.api.nvim_buf_delete, chat._history:buf(), { force = true })
     pcall(vim.api.nvim_buf_delete, chat._prompt:buf(), { force = true })
     pcall(vim.api.nvim_buf_delete, chat._attachments:buf(), { force = true })
@@ -48,7 +48,7 @@ describe("side layout WinClosed height normalization (#31)", function()
     end)
 
     it("restores column heights after a full-width window closes", function()
-        local layout = chat._layout
+        local layout = chat:view()
         local hwin = assert(layout:history_win())
         local pwin = assert(layout:prompt_win())
 
@@ -83,7 +83,7 @@ describe("side layout WinClosed height normalization (#31)", function()
     end)
 
     it("is idempotent when heights are already correct", function()
-        local layout = chat._layout
+        local layout = chat:view()
         local hwin = assert(layout:history_win())
         local pwin = assert(layout:prompt_win())
         local history_before = vim.api.nvim_win_get_height(hwin)
@@ -102,7 +102,7 @@ describe("side layout WinClosed height normalization (#31)", function()
     end)
 
     it("does not fight π's own teardown in hide()", function()
-        local layout = chat._layout
+        local layout = chat:view()
         -- hide() closes π's windows; the WinClosed handler must early-return
         -- on each one (raw _*_win ids) instead of normalizing a torn-down
         -- layout or erroring.
@@ -114,7 +114,7 @@ describe("side layout WinClosed height normalization (#31)", function()
     end)
 
     it("does not touch the column when a π window is closed externally", function()
-        local layout = chat._layout
+        local layout = chat:view()
         local hwin = assert(layout:history_win())
         local pwin = assert(layout:prompt_win())
         -- A user :q on the history window leaves a broken layout; the handler
