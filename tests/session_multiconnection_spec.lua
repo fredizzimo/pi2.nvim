@@ -139,10 +139,11 @@ end
 local function observe_visibility(session)
     session.hidden = 0
     session.shown = 0
-    session.chat.hide = function()
+    local view = session.chat:view()
+    view.hide = function()
         session.hidden = session.hidden + 1
     end
-    session.chat.ensure_shown_and_focus_prompt = function()
+    view.ensure_shown_and_focus_prompt = function()
         session.shown = session.shown + 1
     end
 end

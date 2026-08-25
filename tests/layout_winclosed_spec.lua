@@ -19,14 +19,14 @@ local function setup_chat()
             return true
         end,
     }, "layout-winclosed")
-    chat:ensure_shown_and_focus_prompt()
+    chat:view():ensure_shown_and_focus_prompt()
     return chat
 end
 
 --- Close π's windows and every split window the tests opened, keeping the
 --- original main window, so tests stay hermetic.
 local function teardown_chat(chat)
-    chat:hide()
+    chat:view():hide()
     pcall(vim.api.nvim_buf_delete, chat._history:buf(), { force = true })
     pcall(vim.api.nvim_buf_delete, chat._prompt:buf(), { force = true })
     pcall(vim.api.nvim_buf_delete, chat._attachments:buf(), { force = true })

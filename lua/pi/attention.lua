@@ -67,7 +67,7 @@ local function request_redraw()
         local session = require("pi.sessions.manager").get()
         if session then
             session.chat:render_statusline()
-            session.chat:refresh_prompt_attention()
+            session.chat:view():refresh_prompt_attention()
         end
     end)
 end
@@ -492,7 +492,7 @@ function M.present(session, msg)
         return false
     end
 
-    if session.chat:has_prompt_focus() and not session.chat:has_draft() then
+    if session.chat:view():has_prompt_focus() and not session.chat:has_draft() then
         if not entry.open() then
             notify_expired(entry.kind)
         end

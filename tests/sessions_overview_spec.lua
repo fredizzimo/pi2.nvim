@@ -483,6 +483,13 @@ describe("sessions overview", function()
         --- Run fn with the manager stubbed to a single session and the list
         --- open in the current tab.
         local function with_list_session(session, fn)
+            session.chat.view = function()
+                return {
+                    layout = function()
+                        return session.chat.layout()
+                    end,
+                }
+            end
             local real_manager = package.loaded["pi.sessions.manager"]
             package.loaded["pi.sessions.manager"] = {
                 list = function()

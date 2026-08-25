@@ -132,18 +132,6 @@ function Chat:view()
     return self._view
 end
 
---- Select this chat's view for a tab without changing shared conversation state.
----@param tab pi.TabId
-function Chat:select_view(tab)
-    self._view:select(tab)
-end
-
---- Close and forget this chat's view for a tab while preserving the session.
----@param tab pi.TabId
-function Chat:detach_view(tab)
-    self._view:detach(tab)
-end
-
 function Chat:_set_keymaps()
     if self._keymaps_set then
         return
@@ -156,7 +144,7 @@ function Chat:_set_keymaps()
     -- Redirect insert-mode keys from history -> prompt
     for _, key in ipairs({ "i", "I", "a", "A", "o", "O", "c", "C" }) do
         vim.keymap.set("n", key, function()
-            self:ensure_shown_and_focus_prompt()
+            self._view:ensure_shown_and_focus_prompt()
         end, { buffer = hbuf, desc = "Redirect to π prompt" })
     end
 
@@ -359,126 +347,15 @@ function Chat:_set_keymaps()
         local Keys = require("pi.keys")
         for _, key in ipairs(Keys.resolve(zen_keys.toggle)) do
             Keys.bind(pbuf, key, function()
-                self:zen_toggle()
+                self._view:zen_toggle()
             end, { modes = { "n", "i" }, nowait = true, desc = "Toggle π zen mode" })
         end
     end
 end
 
----@class pi.ChatShowOpts
----@field loading? boolean Show "Loading session…" placeholder
-
----@param opts? pi.ChatShowOpts
-function Chat:show(opts)
-    if not self._view:show() then
-        -- already shown
-        self:refresh_prompt_attention()
-        return
-    end
-    if opts and opts.loading then
-        self:show_loading()
-    else
-        -- Render the welcome header with loading hint until startup data arrives.
-        self._history:show_loading_startup()
-    end
-    self:refresh_prompt_attention()
-    self._prompt:focus()
-end
-
---- Show a loading placeholder on the empty history buffer.
-function Chat:show_loading()
-    local icon = " " .. Config.options.labels.agent_response .. " "
-    self._history:show_loading_placeholder({
-        {
-            { icon, "PiAgentResponseLabel" },
-            { "  Loading session…", "PiWelcomeHint" },
-        },
-    })
-end
-
-function Chat:hide()
-    self._view:hide()
-end
-
---- Close every per-tab view while preserving shared buffers until clear/delete.
-function Chat:hide_all()
-    self._view:hide_all()
-end
-
---- Handle editor resize. Re-evaluates layout config and updates geometry.
-function Chat:on_resize()
-    self._view:on_resize()
-    self:refresh_prompt_attention()
-end
-
----@param cb? fun()
-function Chat:toggle_layout(cb)
-    self._prompt._resume_insert = nil
-    self._view:toggle_layout()
-    self:refresh_prompt_attention()
-
-    -- Determine how to re-enter insert mode based on the normal-mode
-    -- cursor position after the switch.  InsertLeave shifts the cursor
-    -- left by 1 (except at col 0), so we compensate:
-    --   eol (on or past last char) → startinsert!  (A)
-    --   bol (col 0)                → startinsert   (no shift happened)
-    --   mid                        → normal! l + startinsert
-    local pwin = self._view:prompt_win()
-    if pwin then
-        local cur = vim.api.nvim_win_get_cursor(pwin)
-        local line = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(pwin), cur[1] - 1, cur[1], false)[1] or ""
-        local last_col = math.max(0, #line - 1)
-        if cur[2] >= last_col then
-            self._prompt._resume_insert = "eol"
-        elseif cur[2] == 0 then
-            self._prompt._resume_insert = "bol"
-        else
-            self._prompt._resume_insert = "mid"
-        end
-    end
-
-    self:focus_prompt(cb)
-end
-
----@param mode pi.LayoutMode
-function Chat:set_layout(mode)
-    self._view:set_layout(mode)
-    self:refresh_prompt_attention()
-end
-
----@return pi.LayoutMode
-function Chat:layout()
-    return self._view:layout()
-end
-
----@return boolean
-function Chat:is_visible()
-    return self._view:is_visible()
-end
-
 ---@return integer
 function Chat:prompt_buf()
     return self._prompt:buf()
-end
-
----@return integer?
-function Chat:prompt_win()
-    return self._view:prompt_win()
-end
-
----@return "history"|"prompt"|"attachments"|nil
-function Chat:focus_kind()
-    return self._view:focus_kind()
-end
-
----@return boolean
-function Chat:has_focus()
-    return self:focus_kind() ~= nil
-end
-
----@return boolean
-function Chat:has_prompt_focus()
-    return self:focus_kind() == "prompt"
 end
 
 ---@return boolean
@@ -492,69 +369,10 @@ function Chat:_auto_dispatch_attention_on_prompt_focus()
     if not attention_config or not attention_config.auto_open_on_prompt_focus then
         return false
     end
-    if not self:has_prompt_focus() or self:has_draft() then
+    if not self._view:has_prompt_focus() or self:has_draft() then
         return false
     end
     return require("pi.attention").open_next_for_tab(self._view:tab())
-end
-
----@param cb? fun()
-function Chat:focus_prompt(cb)
-    vim.schedule(function()
-        self._prompt:focus(cb)
-    end)
-end
-
-function Chat:ensure_shown_and_focus_prompt()
-    self:show()
-    vim.schedule(function()
-        self._prompt:focus()
-    end)
-end
-
-function Chat:focus_history()
-    self._view:focus_history()
-end
-
-function Chat:focus_attachments()
-    self._view:focus_attachments()
-end
-
----@param offset -1|1
----@return boolean handled
-function Chat:_focus_relative(offset)
-    return self._view:focus_relative(offset)
-end
-
----@return boolean handled
-function Chat:focus_up()
-    return self:_focus_relative(-1)
-end
-
----@return boolean handled
-function Chat:focus_down()
-    return self:_focus_relative(1)
-end
-
-function Chat:toggle()
-    if self._view:is_visible() then
-        self._view:hide()
-    else
-        self:ensure_shown_and_focus_prompt()
-    end
-end
-
---- Toggle zen mode (full-screen prompt float).
-function Chat:zen_toggle()
-    if not self._view:is_visible() then
-        self:ensure_shown_and_focus_prompt()
-    end
-    self._view:zen_toggle()
-end
-
----@return boolean
-function Chat:zen_active()
-    return self._view:zen_active()
 end
 
 --- Submit the prompt. When streaming, sends as a steer (interrupt); otherwise regular prompt.
@@ -1331,7 +1149,7 @@ function Chat:on_agent_end()
         self:_show_aborted_notice()
     end
 
-    if not self:has_prompt_focus() then
+    if not self._view:has_prompt_focus() then
         local attention_config = Config.options.attention
         if attention_config and attention_config.notify_on_completion then
             Attention.notify(self._view:tab(), "Agent finished - waiting for your input", vim.log.levels.INFO)
@@ -1546,11 +1364,6 @@ end
 --- Re-render the prompt status line.
 function Chat:render_statusline()
     self._prompt:statusline():render()
-end
-
---- Refresh prompt title styling when attention state changes.
-function Chat:refresh_prompt_attention()
-    self._view:refresh_prompt_attention(require("pi.attention").has_attention)
 end
 
 --- Reset status line usage stats (new session / clear).

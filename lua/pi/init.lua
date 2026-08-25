@@ -10,11 +10,12 @@ local is_initialized = false
 ---@param chat pi.Chat
 ---@param mode? pi.LayoutMode
 local function show_chat(chat, mode)
-    if mode and chat:layout() ~= mode then
-        chat:set_layout(mode)
-        chat:focus_prompt()
+    local view = chat:view()
+    if mode and view:layout() ~= mode then
+        view:set_layout(mode)
+        view:focus_prompt()
     else
-        chat:ensure_shown_and_focus_prompt()
+        view:ensure_shown_and_focus_prompt()
     end
 end
 
@@ -49,7 +50,7 @@ function M.show(opts)
 
     local session = Sessions.get_or_create(opts)
     if session then
-        session.chat:ensure_shown_and_focus_prompt()
+        session.chat:view():ensure_shown_and_focus_prompt()
     end
 end
 
@@ -62,18 +63,19 @@ function M.toggle(opts)
     if not existing then
         local session = Sessions.get_or_create(opts)
         if session then
-            session.chat:ensure_shown_and_focus_prompt()
+            session.chat:view():ensure_shown_and_focus_prompt()
         end
         return
     end
 
     local requested_layout = opts and opts.layout or nil
-    if existing.chat:is_visible() then
-        if requested_layout and existing.chat:layout() ~= requested_layout then
-            existing.chat:set_layout(requested_layout)
-            existing.chat:focus_prompt()
+    local view = existing.chat:view()
+    if view:is_visible() then
+        if requested_layout and view:layout() ~= requested_layout then
+            view:set_layout(requested_layout)
+            view:focus_prompt()
         else
-            existing.chat:hide()
+            view:hide()
         end
         return
     end
@@ -99,7 +101,7 @@ function M.toggle_chat()
     if not session then
         return
     end
-    session.chat:toggle()
+    session.chat:view():toggle()
 end
 
 --- Toggle between side and float layout. No-op if no session exists.
@@ -111,12 +113,13 @@ function M.toggle_layout(cb)
     if not session then
         return
     end
+    local view = session.chat:view()
     if cb then
-        session.chat:toggle_layout(function()
-            cb(session.chat:layout())
+        view:toggle_layout(function()
+            cb(view:layout())
         end)
     else
-        session.chat:toggle_layout()
+        view:toggle_layout()
     end
 end
 
@@ -124,7 +127,7 @@ end
 ---@return boolean
 function M.is_visible()
     local session = require("pi.sessions.manager").get()
-    return session ~= nil and session.chat:is_visible()
+    return session ~= nil and session.chat:view():is_visible()
 end
 
 --- Return the current chat layout mode.
@@ -135,7 +138,7 @@ function M.layout()
     if not session then
         return nil
     end
-    return session.chat:layout()
+    return session.chat:view():layout()
 end
 
 --- Advance the active chat's timer-backed double-Escape abort gesture.
@@ -669,7 +672,7 @@ end
 function M.focus_chat_history()
     local session = require("pi.sessions.manager").get()
     if session then
-        session.chat:focus_history()
+        session.chat:view():focus_history()
     end
 end
 
@@ -689,7 +692,7 @@ end
 function M.focus_chat_prompt()
     local session = require("pi.sessions.manager").get()
     if session then
-        session.chat:focus_prompt()
+        session.chat:view():focus_prompt()
     end
 end
 
@@ -697,14 +700,14 @@ end
 function M.focus_chat_attachments()
     local session = require("pi.sessions.manager").get()
     if session then
-        session.chat:focus_attachments()
+        session.chat:view():focus_attachments()
     end
 end
 
 --- Focus the previous visible float-chat panel, falling back to native window navigation.
 function M.focus_up()
     local session = require("pi.sessions.manager").get()
-    if not session or not session.chat:focus_up() then
+    if not session or not session.chat:view():focus_relative(-1) then
         vim.cmd("wincmd k")
     end
 end
@@ -712,7 +715,7 @@ end
 --- Focus the next visible float-chat panel, falling back to native window navigation.
 function M.focus_down()
     local session = require("pi.sessions.manager").get()
-    if not session or not session.chat:focus_down() then
+    if not session or not session.chat:view():focus_relative(1) then
         vim.cmd("wincmd j")
     end
 end

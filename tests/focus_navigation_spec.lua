@@ -19,7 +19,7 @@ end
 
 ---@param chat pi.Chat
 local function delete_chat(chat)
-    chat:hide()
+    chat:view():hide()
     pcall(vim.api.nvim_buf_delete, chat._attachments:buf(), { force = true })
     pcall(vim.api.nvim_buf_delete, chat._history:buf(), { force = true })
     pcall(vim.api.nvim_buf_delete, chat._prompt:buf(), { force = true })

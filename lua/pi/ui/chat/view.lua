@@ -12,6 +12,7 @@
 local ChatView = {}
 ChatView.__index = ChatView
 
+local Config = require("pi.config")
 local Layout = require("pi.ui.chat.layout")
 local Zen = require("pi.ui.chat.zen")
 
@@ -74,9 +75,45 @@ function ChatView:tab()
     return self._tab
 end
 
----@return boolean opened
-function ChatView:show()
-    return self._layout:show()
+---@class pi.ChatShowOpts
+---@field loading? boolean Show "Loading session…" placeholder
+
+---@param opts? pi.ChatShowOpts
+function ChatView:show(opts)
+    if not self._layout:show() then
+        self:refresh_prompt_attention()
+        return
+    end
+    if opts and opts.loading then
+        self:show_loading()
+    else
+        self._history:show_loading_startup()
+    end
+    self:refresh_prompt_attention()
+    self._prompt:focus()
+end
+
+--- Show a loading placeholder on the empty history buffer.
+function ChatView:show_loading()
+    local icon = " " .. Config.options.labels.agent_response .. " "
+    self._history:show_loading_placeholder({
+        {
+            { icon, "PiAgentResponseLabel" },
+            { "  Loading session…", "PiWelcomeHint" },
+        },
+    })
+end
+
+---@param cb? fun()
+function ChatView:focus_prompt(cb)
+    vim.schedule(function()
+        self._prompt:focus(cb)
+    end)
+end
+
+function ChatView:ensure_shown_and_focus_prompt()
+    self:show()
+    self:focus_prompt()
 end
 
 function ChatView:hide()
@@ -97,16 +134,39 @@ end
 
 function ChatView:on_resize()
     self._layout:on_resize()
+    self:refresh_prompt_attention()
 end
 
-function ChatView:toggle_layout()
+---@param cb? fun()
+function ChatView:toggle_layout(cb)
+    self._prompt._resume_insert = nil
     self._layout:toggle()
+    self:refresh_prompt_attention()
+
+    -- Preserve the insertion point across the window rebuild. InsertLeave
+    -- shifts a normal-mode cursor left except at column zero.
+    local pwin = self:prompt_win()
+    if pwin then
+        local cur = vim.api.nvim_win_get_cursor(pwin)
+        local line = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(pwin), cur[1] - 1, cur[1], false)[1] or ""
+        local last_col = math.max(0, #line - 1)
+        if cur[2] >= last_col then
+            self._prompt._resume_insert = "eol"
+        elseif cur[2] == 0 then
+            self._prompt._resume_insert = "bol"
+        else
+            self._prompt._resume_insert = "mid"
+        end
+    end
+
+    self:focus_prompt(cb)
 end
 
 ---@param mode pi.LayoutMode
 function ChatView:set_layout(mode)
     self._layout_mode = mode
     self._layout:set_mode(mode)
+    self:refresh_prompt_attention()
 end
 
 ---@return pi.LayoutMode
@@ -193,7 +253,23 @@ function ChatView:focus_attachments()
     end
 end
 
+---@return boolean
+function ChatView:has_prompt_focus()
+    return self:focus_kind() == "prompt"
+end
+
+function ChatView:toggle()
+    if self:is_visible() then
+        self:hide()
+    else
+        self:ensure_shown_and_focus_prompt()
+    end
+end
+
 function ChatView:zen_toggle()
+    if not self:is_visible() then
+        self:ensure_shown_and_focus_prompt()
+    end
     self._zen:toggle()
 end
 
@@ -221,8 +297,8 @@ function ChatView:refresh_attachments()
     end
 end
 
----@param has_attention fun(tab: pi.TabId): boolean
-function ChatView:refresh_prompt_attention(has_attention)
+function ChatView:refresh_prompt_attention()
+    local has_attention = require("pi.attention").has_attention
     for tab, layout in pairs(self._layouts) do
         layout:refresh_prompt_attention(has_attention(tab))
     end

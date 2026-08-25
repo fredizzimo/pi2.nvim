@@ -38,14 +38,18 @@ local function fake_session(tab)
             end,
         },
         chat = {
-            has_prompt_focus = function()
-                return false
-            end,
             has_draft = function()
                 return false
             end,
             render_statusline = function() end,
-            refresh_prompt_attention = function() end,
+            view = function()
+                return {
+                    has_prompt_focus = function()
+                        return false
+                    end,
+                    refresh_prompt_attention = function() end,
+                }
+            end,
         },
     }
     session.opened = function()

@@ -788,7 +788,7 @@ local function resolve_mode()
     local Sessions = require("pi.sessions.manager")
     local session = Sessions.get()
     if session then
-        return session.chat:layout()
+        return session.chat:view():layout()
     end
     return Config.resolve_default_layout_mode()
 end

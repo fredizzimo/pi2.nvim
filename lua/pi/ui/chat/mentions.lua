@@ -121,14 +121,14 @@ function M.send(loc, opts)
         return
     end
     if opts.focus ~= false then
-        session.chat:ensure_shown_and_focus_prompt()
+        session.chat:view():ensure_shown_and_focus_prompt()
     else
-        session.chat:show()
+        session.chat:view():show()
     end
 
     vim.schedule(function()
         local buf = session.chat:prompt_buf()
-        local win = session.chat:prompt_win()
+        local win = session.chat:view():prompt_win()
 
         local row, col
         if win and vim.api.nvim_win_is_valid(win) then

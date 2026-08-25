@@ -534,16 +534,16 @@ local function activate(session, show)
     local previous = bindings[tab]
     if previous ~= session then
         if previous then
-            previous.chat:select_view(tab)
-            previous.chat:hide()
+            previous.chat:view():select(tab)
+            previous.chat:view():hide()
         end
         bindings[tab] = session
     end
-    session.chat:select_view(tab)
+    session.chat:view():select(tab)
     session.last_active_tab = tab
     touch(session)
     if show ~= false then
-        session.chat:ensure_shown_and_focus_prompt()
+        session.chat:view():ensure_shown_and_focus_prompt()
     end
     require("pi.ui.sessions").clear_flags(session)
     require("pi.ui.sessions").request_refresh()
@@ -572,7 +572,7 @@ local function remove_session(session)
     end
     Attention.clear_session(session)
     session.rpc:stop()
-    session.chat:hide_all()
+    session.chat:view():hide_all()
     session.chat:clear()
 end
 
@@ -939,7 +939,7 @@ function M.reload_messages(session)
         session.changed_files = {}
         session._pending_file_change_args = nil
         session.chat:clear()
-        session.chat:show_loading()
+        session.chat:view():show_loading()
     end)
 
     local sent = session.rpc:send({ type = "get_messages" }, function(res)
@@ -949,7 +949,7 @@ function M.reload_messages(session)
                 local err = res.error or "Failed to load session messages"
                 Notify.error(err)
                 session.chat:on_error(err, { pad_top = true, pad_bottom = true })
-                session.chat:ensure_shown_and_focus_prompt()
+                session.chat:view():ensure_shown_and_focus_prompt()
                 return
             end
 
@@ -959,7 +959,7 @@ function M.reload_messages(session)
                 show_startup_block(session, commands)
                 replay_messages(session, messages)
                 M.refresh_state(session)
-                session.chat:ensure_shown_and_focus_prompt()
+                session.chat:view():ensure_shown_and_focus_prompt()
             end)
         end)
     end)
@@ -968,7 +968,7 @@ function M.reload_messages(session)
             session.chat:clear()
             Notify.error("Failed to load session messages")
             session.chat:on_error("Failed to load session messages", { pad_top = true, pad_bottom = true })
-            session.chat:ensure_shown_and_focus_prompt()
+            session.chat:view():ensure_shown_and_focus_prompt()
         end)
     end
 end
@@ -1017,7 +1017,7 @@ local function load_session(session, session_path, opts)
             session._pending_file_change_args = nil
             session.chat:clear()
             if not opts.activate_on_success then
-                session.chat:show_loading()
+                session.chat:view():show_loading()
             end
         end)
 
@@ -1031,7 +1031,7 @@ local function load_session(session, session_path, opts)
                         remove_session(session)
                     else
                         session.chat:on_error(err, { pad_top = true, pad_bottom = true })
-                        session.chat:ensure_shown_and_focus_prompt()
+                        session.chat:view():ensure_shown_and_focus_prompt()
                     end
                     return
                 end
@@ -1045,7 +1045,7 @@ local function load_session(session, session_path, opts)
                 CommandsCache.fetch(session.rpc, function(commands)
                     show_startup_block(session, commands)
                     replay_messages(session, messages)
-                    session.chat:ensure_shown_and_focus_prompt()
+                    session.chat:view():ensure_shown_and_focus_prompt()
                 end)
             end)
         end)
@@ -1057,7 +1057,7 @@ local function load_session(session, session_path, opts)
                     session.chat:clear()
                     Notify.error("Failed to load session messages")
                     session.chat:on_error("Failed to load session messages", { pad_top = true, pad_bottom = true })
-                    session.chat:ensure_shown_and_focus_prompt()
+                    session.chat:view():ensure_shown_and_focus_prompt()
                 end
             end)
         end
@@ -1108,7 +1108,7 @@ end
 ---@param session pi.Session
 local function show_no_previous_sessions(session)
     Notify.info("No previous sessions found")
-    session.chat:ensure_shown_and_focus_prompt()
+    session.chat:view():ensure_shown_and_focus_prompt()
 end
 
 --- Continue the most recent session for the current cwd.
@@ -1126,7 +1126,7 @@ function M.continue_session(opts)
             show_no_previous_sessions(session)
             return
         end
-        session.chat:show({ loading = true })
+        session.chat:view():show({ loading = true })
         load_session(session, session_path)
         return
     end
@@ -1158,7 +1158,7 @@ function M.continue_session(opts)
                     load_session(target, session_path, { activate_on_success = true })
                 end
             else
-                session.chat:show({ loading = true })
+                session.chat:view():show({ loading = true })
                 load_session(session, session_path)
             end
         end)
@@ -1275,7 +1275,7 @@ function M.resume_session(opts)
         if not session then
             return
         end
-        session.chat:show({ loading = true })
+        session.chat:view():show({ loading = true })
         load_session(session, item.session.path)
     end)
 end
@@ -1291,7 +1291,7 @@ function M.cleanup()
     for tab, session in pairs(bindings) do
         if not valid_tabs[tab] then
             bindings[tab] = nil
-            session.chat:detach_view(tab)
+            session.chat:view():detach(tab)
             changed = true
         end
     end
@@ -1324,7 +1324,7 @@ function M.setup_autocmds()
         callback = function()
             local session = M.get()
             if session then
-                session.chat:select_view(current_tab())
+                session.chat:view():select(current_tab())
                 require("pi.ui.sessions").clear_flags(session)
             end
         end,
@@ -1339,8 +1339,8 @@ function M.setup_autocmds()
     vim.api.nvim_create_autocmd("VimResized", {
         callback = function()
             local session = M.get()
-            if session and session.chat:is_visible() then
-                session.chat:on_resize()
+            if session and session.chat:view():is_visible() then
+                session.chat:view():on_resize()
             end
         end,
     })
