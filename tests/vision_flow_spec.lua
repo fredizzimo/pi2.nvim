@@ -9,7 +9,7 @@
 
 local Config = require("pi.config")
 local Chat = require("pi.sessions.chat")
-local History = require("pi.ui.chat.history")
+local History = require("pi.sessions.chat_history")
 local Vision = require("pi.vision")
 local Extension = require("pi.ui.extension")
 
@@ -289,7 +289,7 @@ describe("vision history rendering", function()
     local function setup_history()
         local h = History.new(TAB)
         vim.api.nvim_win_set_buf(0, h:buf())
-        h:set_win(0)
+        h:view():set_win(0)
         return h
     end
 

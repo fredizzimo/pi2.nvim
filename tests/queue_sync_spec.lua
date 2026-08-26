@@ -11,7 +11,7 @@
 -- * unmatched local entries are SWEPT when idle: no delivery can arrive
 --   anymore, so they are ghosts.
 
-local History = require("pi.ui.chat.history")
+local History = require("pi.sessions.chat_history")
 
 local TAB = 961
 
@@ -19,7 +19,7 @@ describe("history pending queue sync (queue_update)", function()
     local function setup_history()
         local h = History.new(TAB)
         vim.api.nvim_win_set_buf(0, h:buf())
-        h:set_win(0)
+        h:view():set_win(0)
         return h
     end
 

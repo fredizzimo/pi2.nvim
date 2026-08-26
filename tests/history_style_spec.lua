@@ -6,7 +6,7 @@
 -- buffer text are out of scope.
 
 local Config = require("pi.config")
-local History = require("pi.ui.chat.history")
+local History = require("pi.sessions.chat_history")
 local Highlights = require("pi.ui.highlights")
 
 local function pump(ms)

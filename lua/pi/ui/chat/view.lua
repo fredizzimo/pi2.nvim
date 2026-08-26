@@ -6,6 +6,7 @@
 ---@field _layouts table<pi.TabId, pi.ChatLayout>
 ---@field _layout_mode pi.LayoutMode
 ---@field _history pi.ChatHistory
+---@field _history_view pi.ChatHistoryView
 ---@field _prompt pi.ChatPrompt
 ---@field _prompt_view pi.ChatPromptView
 ---@field _attachments pi.ChatAttachments
@@ -28,10 +29,11 @@ function ChatView.new(tab, mode, history, prompt, attachments)
     self._tab = tab
     self._layout_mode = mode
     self._history = history
+    self._history_view = history:view()
     self._prompt = prompt
     self._prompt_view = prompt:view()
     self._attachments = attachments
-    self._layout = Layout.new(mode, history, self._prompt_view, attachments)
+    self._layout = Layout.new(mode, self._history_view, self._prompt_view, attachments)
     self._layouts = { [tab] = self._layout }
     self._zen = Zen.new(self._prompt_view)
     self:_set_window_autocmds()
@@ -138,7 +140,7 @@ end
 function ChatView:_layout_for(tab)
     local layout = self._layouts[tab]
     if not layout then
-        layout = Layout.new(self._layout_mode, self._history, self._prompt_view, self._attachments)
+        layout = Layout.new(self._layout_mode, self._history_view, self._prompt_view, self._attachments)
         self._layouts[tab] = layout
     end
     return layout
@@ -148,7 +150,7 @@ end
 function ChatView:select(tab)
     self._tab = tab
     self._layout = self:_layout_for(tab)
-    self._history:set_win(self._layout:history_win())
+    self._history_view:set_win(self._layout:history_win())
     self._prompt_view:set_win(self._layout:prompt_win())
 end
 

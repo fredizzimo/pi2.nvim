@@ -12,7 +12,7 @@
 -- Symptom reported by the user: "expand works, but collapsing again does not".
 
 local Config = require("pi.config")
-local History = require("pi.ui.chat.history")
+local History = require("pi.sessions.chat_history")
 
 local function pump(ms)
     vim.wait(ms or 60)
@@ -114,7 +114,7 @@ describe("tool block expand/collapse round-trip", function()
 
                 -- Put the buffer in a window so toggle_tool_block can read a cursor.
                 vim.api.nvim_win_set_buf(0, buf)
-                h:set_win(0)
+                h:view():set_win(0)
 
                 local function cursor_on_header()
                     local hr = vim.api.nvim_buf_get_extmark_by_id(buf, h:ns(), b.icon_extmark, {})[1]
@@ -122,11 +122,11 @@ describe("tool block expand/collapse round-trip", function()
                 end
 
                 cursor_on_header()
-                assert.is_true(h:toggle_tool_block(), "expand via <Tab>")
+                assert.is_true(h:view():toggle_tool_block(), "expand via <Tab>")
                 assert.is_true(b.expanded)
 
                 cursor_on_header()
-                assert.is_true(h:toggle_tool_block(), "collapse via <Tab> must work")
+                assert.is_true(h:view():toggle_tool_block(), "collapse via <Tab> must work")
                 assert.is_false(b.expanded)
                 assert.is_true(#rows_with(buf, "…9 lines") == 1)
             end)

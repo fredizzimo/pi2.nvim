@@ -3,7 +3,7 @@
 -- blocks, turn boundaries) drain the pending stream in dispatch order.
 
 local Config = require("pi.config")
-local History = require("pi.ui.chat.history")
+local History = require("pi.sessions.chat_history")
 
 local TAB = 903
 

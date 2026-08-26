@@ -7,7 +7,7 @@
 -- (no wrapping, auto-close odd fences).
 
 local Config = require("pi.config")
-local History = require("pi.ui.chat.history")
+local History = require("pi.sessions.chat_history")
 local Render = require("pi.ui.render")
 
 local TAB = 910

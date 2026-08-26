@@ -4,7 +4,7 @@
 -- characteristically long outputs (issue #51).
 
 local Config = require("pi.config")
-local History = require("pi.ui.chat.history")
+local History = require("pi.sessions.chat_history")
 local Tools = require("pi.ui.chat.tools")
 
 local function pump(ms)

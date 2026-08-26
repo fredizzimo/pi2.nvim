@@ -38,7 +38,7 @@ local Notify = require("pi.notify")
 local CommandsCache = require("pi.cache.commands")
 local ChatView = require("pi.ui.chat.view")
 local Attention = require("pi.attention")
-local History = require("pi.ui.chat.history")
+local History = require("pi.sessions.chat_history")
 local Render = require("pi.ui.render")
 local Prompt = require("pi.sessions.prompt")
 local Attachments = require("pi.ui.chat.attachments")
@@ -285,14 +285,15 @@ end
 --- Toggle the expandable history block under the cursor.
 ---@return boolean changed
 function Chat:toggle_block_under_cursor()
-    if self._history:toggle_startup_block() then
+    local history_view = self._history:view()
+    if history_view:toggle_startup_block() then
         return true
-    elseif self._history:toggle_compaction_block() then
+    elseif history_view:toggle_compaction_block() then
         return true
-    elseif self._history:toggle_thinking_block() then
+    elseif history_view:toggle_thinking_block() then
         return true
     end
-    return self._history:toggle_tool_block()
+    return history_view:toggle_tool_block()
 end
 
 --- Remove the attachment under the cursor.
@@ -580,7 +581,7 @@ end
 --- window, never a π panel). Returns true when a file was opened.
 ---@return boolean
 function Chat:goto_path_at_cursor()
-    return self._history:goto_path_at_cursor()
+    return self._history:view():goto_path_at_cursor()
 end
 
 --- Send the current prompt contents as a message.
@@ -1243,22 +1244,22 @@ end
 ---@param direction "up"|"down"
 ---@param lines? integer lines to scroll (default 15)
 function Chat:scroll_history(direction, lines)
-    self._history:scroll(direction, lines)
+    self._history:view():scroll(direction, lines)
 end
 
 --- Scroll the history window to the bottom (most recent message).
 function Chat:scroll_history_to_bottom()
-    self._history:scroll_to_bottom()
+    self._history:view():scroll_to_bottom()
 end
 
 --- Scroll the history window to the first agent response in the latest user turn.
 function Chat:scroll_history_to_first_agent_response()
-    self._history:scroll_to_first_agent_response()
+    self._history:view():scroll_to_first_agent_response()
 end
 
 --- Scroll the history window to the last agent response in the latest user turn.
 function Chat:scroll_history_to_last_agent_response()
-    self._history:scroll_to_last_agent_response()
+    self._history:view():scroll_to_last_agent_response()
 end
 
 ---@param path string

@@ -7,7 +7,7 @@
 ---@field _attachments_win integer?
 ---@field _tab integer? Tab the side windows live in (captured on show)
 ---@field _winclosed_autocmd integer WinClosed handler id (for teardown/tests)
----@field _history pi.ChatHistory
+---@field _history pi.ChatHistoryView
 ---@field _prompt pi.ChatPromptView
 ---@field _attachments pi.ChatAttachments
 ---@field _has_attention boolean
@@ -120,7 +120,7 @@ function Layout:_refresh_prompt_chrome()
 end
 
 ---@param mode pi.LayoutMode
----@param history pi.ChatHistory
+---@param history pi.ChatHistoryView
 ---@param prompt pi.ChatPromptView
 ---@param attachments pi.ChatAttachments
 ---@return pi.ChatLayout

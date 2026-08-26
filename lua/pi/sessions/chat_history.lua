@@ -2,11 +2,8 @@
 
 ---@class pi.ChatHistory
 ---@field _buf integer
----@field _win integer?
 ---@field _tab pi.TabId
----@field _scroll_scheduled boolean
----@field _auto_follow boolean whether streaming pins the window to the bottom (user cursor movement toggles it)
----@field _pending_cursor integer[]? landing spot of our last programmatic cursor move (CursorMoved guard)
+---@field _view pi.ChatHistoryView
 ---@field _status_extmark_id integer?
 ---@field _status_virt_line_count integer
 ---@field _status_text string?
@@ -143,13 +140,11 @@ local Config = require("pi.config")
 local Tools = require("pi.ui.chat.tools")
 local Render = require("pi.ui.render")
 local Text = require("pi.ui.chat.text")
+local HistoryView = require("pi.ui.chat.history_view")
 
 local ns = vim.api.nvim_create_namespace("pi-chat")
 
 local STARTUP_HL_PRIORITY = 200
-
--- CursorMoved watchers for the auto-follow state, one per History buffer.
-local follow_group = vim.api.nvim_create_augroup("PiHistoryScrollFollow", { clear = false })
 
 ---@return integer
 local function now_ms()
@@ -458,11 +453,7 @@ end
 ---@return pi.ChatHistory
 function History.new(tab, defer_filetype)
     local self = setmetatable({}, History)
-    self._win = nil
     self._tab = tab
-    self._scroll_scheduled = false
-    self._auto_follow = true
-    self._pending_cursor = nil
     self._status_extmark_id = nil
     self._status_text = nil
     self._status_start_time = nil
@@ -525,16 +516,7 @@ function History.new(tab, defer_filetype)
     vim.bo[self._buf].bufhidden = "hide"
     vim.bo[self._buf].modifiable = false
 
-    -- Follow state: user cursor movement in the history window toggles
-    -- auto-follow (see _on_cursor_moved). Buffer-local, so it dies with
-    -- the buffer.
-    vim.api.nvim_create_autocmd("CursorMoved", {
-        group = follow_group,
-        buffer = self._buf,
-        callback = function()
-            self:_on_cursor_moved()
-        end,
-    })
+    self._view = HistoryView.new(self)
 
     if not defer_filetype then
         self:finalize_filetype()
@@ -553,191 +535,13 @@ end
 ---@param fn fun()
 function History:_with_modifiable(fn)
     vim.bo[self._buf].modifiable = true
-    -- Buffer edits can drag the window cursor (insertion at the cursor
-    -- position moves it; line replacement clamps it). The cursor belongs
-    -- to the user (or to our own pending scroll), so hold it in place.
-    local restore ---@type integer[]?
-    if self._win and vim.api.nvim_win_is_valid(self._win) then
-        local cursor_ok, pos = pcall(vim.api.nvim_win_get_cursor, self._win)
-        if cursor_ok then
-            restore = pos
-        end
-    end
-    local ok, err = pcall(fn)
-    if restore then
-        pcall(vim.api.nvim_win_set_cursor, self._win, restore)
-        -- If the edit itself moved the cursor (a shrink clamps the restore
-        -- to the new last line; an insertion at the cursor position drags
-        -- it), the drift expectation must move with it: re-park the pending
-        -- cursor at the real position, otherwise _should_auto_scroll reads
-        -- our own edit as user movement and silently detaches follow (#91).
-        local now_ok, now = pcall(vim.api.nvim_win_get_cursor, self._win)
-        if now_ok and (now[1] ~= restore[1] or now[2] ~= restore[2]) then
-            self._pending_cursor = now
-        end
-    end
+    local ok, err = pcall(function()
+        self._view:with_preserved_cursor(fn)
+    end)
     vim.bo[self._buf].modifiable = false
     if not ok then
         error(err)
     end
-end
-
---- Whether streaming should pin the history window to the bottom.
----
---- Following is explicit state, not cursor proximity: auto-scroll itself
---- parks the cursor at the bottom, so a proximity check cannot tell "pinned
---- by the plugin" from "the user wants to read here". Any user cursor
---- movement away from the last line disables following; returning to the
---- last line re-enables it (see _on_cursor_moved).
----@return boolean
-function History:_should_auto_scroll()
-    if not self._win or not vim.api.nvim_win_is_valid(self._win) then
-        return false
-    end
-    if not self._auto_follow then
-        return false
-    end
-    -- Lazy drift check: while following, the cursor is parked where our
-    -- last scroll left it. Any drift is user movement that CursorMoved has
-    -- not (yet) reported — notably in headless contexts where the event
-    -- never fires. Detach instead of snapping the user back.
-    local pending = self._pending_cursor
-    if pending then
-        local cursor = vim.api.nvim_win_get_cursor(self._win)
-        if cursor[1] ~= pending[1] or cursor[2] ~= pending[2] then
-            self._auto_follow = false
-            self._pending_cursor = nil
-            return false
-        end
-    end
-    return true
-end
-
-function History:_maybe_scroll()
-    if not self:_should_auto_scroll() then
-        return
-    end
-    if self._scroll_scheduled then
-        return
-    end
-    self._scroll_scheduled = true
-    vim.schedule(function()
-        self._scroll_scheduled = false
-        -- Re-check: the user may have moved away between scheduling and now.
-        if self:_should_auto_scroll() then
-            self:_scroll_to_bottom()
-        end
-    end)
-end
-
---- Scroll to the last line with cursor at bottom of the window.
----
---- Pins the follow state: the cursor ends up at the bottom by our own hand,
---- so following stays on until the user moves away.
-function History:_scroll_to_bottom()
-    if not self._win or not vim.api.nvim_win_is_valid(self._win) then
-        return
-    end
-    vim.api.nvim_win_call(self._win, function()
-        -- G=last line, 0=col 1, zb=redraw with cursor at bottom
-        vim.cmd("normal! G0zb")
-        -- Queue-preview virt_lines render below the last buffer line and
-        -- G0zb leaves them clipped below the cursor; scroll down to reveal.
-        local n = self._status_virt_line_count or 0
-        if n > 0 then
-            vim.cmd("normal! " .. n .. "\x05")
-        end
-    end)
-    self._auto_follow = true
-    -- Remember where we parked the cursor so _on_cursor_moved can tell our
-    -- own move apart from the user's.
-    self._pending_cursor = vim.api.nvim_win_get_cursor(self._win)
-end
-
---- CursorMoved handler: the cursor moved in the history window.
----
---- Programmatic moves record their landing spot in _pending_cursor; a match
---- is our own move and leaves the follow state untouched. Anything else is
---- user intent: follow only while the cursor sits on the last line.
-function History:_on_cursor_moved()
-    if not self._win or vim.api.nvim_get_current_win() ~= self._win then
-        return
-    end
-    local cursor = vim.api.nvim_win_get_cursor(self._win)
-    local pending = self._pending_cursor
-    self._pending_cursor = nil
-    if pending and cursor[1] == pending[1] and cursor[2] == pending[2] then
-        return
-    end
-    local total = vim.api.nvim_buf_line_count(self._buf)
-    self._auto_follow = cursor[1] >= total
-end
-
-local DEFAULT_SCROLL_LINES = 15
-
---- Scroll the history window by a number of lines.
----@param direction "up"|"down"
----@param lines? integer lines to scroll (default 15)
-function History:scroll(direction, lines)
-    if not self._win or not vim.api.nvim_win_is_valid(self._win) then
-        return
-    end
-    local count = lines or DEFAULT_SCROLL_LINES
-    local key = direction == "up" and "\x19" or "\x05"
-    vim.api.nvim_win_call(self._win, function()
-        vim.cmd("normal! " .. count .. key)
-    end)
-    -- Explicit navigation from the prompt: peeking up detaches from the
-    -- stream; scrolling down re-attaches once the cursor is back on the
-    -- last line. Record the landing spot so _on_cursor_moved treats the
-    -- move as ours.
-    local cursor = vim.api.nvim_win_get_cursor(self._win)
-    self._pending_cursor = cursor
-    local total = vim.api.nvim_buf_line_count(self._buf)
-    if direction == "up" then
-        self._auto_follow = false
-    elseif cursor[1] >= total then
-        self._auto_follow = true
-    end
-end
-
---- Scroll the history window to the bottom (most recent message).
-function History:scroll_to_bottom()
-    self:_scroll_to_bottom()
-end
-
----@param extmark_id integer?
-function History:_scroll_to_agent_response(extmark_id)
-    if not self._win or not vim.api.nvim_win_is_valid(self._win) then
-        return
-    end
-    if not extmark_id then
-        return
-    end
-
-    local pos = vim.api.nvim_buf_get_extmark_by_id(self._buf, ns, extmark_id, {})
-    if not pos or #pos == 0 then
-        return
-    end
-
-    vim.api.nvim_win_call(self._win, function()
-        vim.api.nvim_win_set_cursor(self._win, { pos[1] + 1, 0 })
-        vim.cmd("normal! zt")
-    end)
-    -- Navigation jump: the user is reading a specific response — detach from
-    -- the stream until they return to the bottom.
-    self._auto_follow = false
-    self._pending_cursor = vim.api.nvim_win_get_cursor(self._win)
-end
-
---- Scroll the history window to the first agent response in the current user turn.
-function History:scroll_to_first_agent_response()
-    self:_scroll_to_agent_response(self._current_turn_first_agent_response_extmark_id)
-end
-
---- Scroll the history window to the last agent response in the current user turn.
-function History:scroll_to_last_agent_response()
-    self:_scroll_to_agent_response(self._current_turn_last_agent_response_extmark_id)
 end
 
 function History:_pick_spinner()
@@ -770,8 +574,6 @@ function History:_update_status_extmark()
         end
         return
     end
-    local win = self:win()
-
     -- Build the status rows (rendered as virt_lines below the last buffer line).
     -- hls entries are { start_col, end_col, hl_group } in 0-indexed byte offsets.
     ---@type { text: string, hls: table[] }[]
@@ -821,15 +623,7 @@ function History:_update_status_extmark()
     end
 
     -- Text area width for right-padding (excludes signcolumn / foldcolumn).
-    local width = 80
-    if win then
-        local info = vim.fn.getwininfo(win)
-        if info and info[1] then
-            width = info[1].width - info[1].textoff
-        else
-            width = vim.api.nvim_win_get_width(win)
-        end
-    end
+    local width = self._view:text_width()
 
     --- Convert a row's hls ({ start, end, hl } in 0-indexed byte offsets)
     --- into virt_lines chunk format ({ { text, hl }, ... }).
@@ -950,7 +744,7 @@ function History:_append_text(text)
         vim.api.nvim_buf_set_text(self._buf, last_line, col, last_line, col, lines)
     end)
     self:_update_status_extmark()
-    self:_maybe_scroll()
+    self._view:maybe_scroll()
 end
 
 -- ---------------------------------------------------------------------------
@@ -1154,7 +948,7 @@ function History:_flush_stream_thinking()
         self._thinking_accum.virt_id = self:_set_thinking_preview(header_row, preview, self._thinking_accum.virt_id)
     end
     self:_update_status_extmark()
-    self:_maybe_scroll()
+    self._view:maybe_scroll()
 end
 
 function History:_flush_stream_bash()
@@ -1213,7 +1007,7 @@ function History:_append_lines(lines_list)
             if first == "" then
                 vim.api.nvim_buf_set_lines(self._buf, 0, 1, false, lines_list)
                 start_row = 0
-                self:_maybe_scroll()
+                self._view:maybe_scroll()
                 return
             end
         end
@@ -1221,7 +1015,7 @@ function History:_append_lines(lines_list)
         vim.api.nvim_buf_set_lines(self._buf, line_count, line_count, false, lines_list)
     end)
     self:_update_status_extmark()
-    self:_maybe_scroll()
+    self._view:maybe_scroll()
     return start_row
 end
 
@@ -1237,19 +1031,15 @@ function History:_insert_lines(row, lines_list)
         vim.api.nvim_buf_set_lines(self._buf, row, row, false, lines_list)
     end)
     self:_update_status_extmark()
-    self:_maybe_scroll()
+    self._view:maybe_scroll()
     return row, row + #lines_list
 end
 
 --- Available display columns for the single-line thinking preview.
 ---@return integer
 function History:_thinking_preview_width(header_text)
-    local w = 80
-    if self._win and vim.api.nvim_win_is_valid(self._win) then
-        w = vim.api.nvim_win_get_width(self._win)
-    end
     local reserved = vim.fn.strdisplaywidth(header_text) + 3
-    return math.max(16, w - reserved)
+    return math.max(16, self._view:width() - reserved)
 end
 
 --- Set (or clear) the end-of-line preview virtual text on a thinking header row.
@@ -1325,7 +1115,7 @@ function History:_insert_thinking_block(block_lines, anchor)
     end)
     self:_apply_thinking_hl(row + 1, #block_lines - 2)
     self:_update_status_extmark()
-    self:_maybe_scroll()
+    self._view:maybe_scroll()
 end
 
 ---@param line_count integer
@@ -1337,7 +1127,7 @@ function History:_remove_thinking_block(line_count, anchor)
         vim.api.nvim_buf_set_lines(self._buf, anchor_row, anchor_row + line_count, false, {})
     end)
     self:_update_status_extmark()
-    self:_maybe_scroll()
+    self._view:maybe_scroll()
 end
 
 ---@return integer
@@ -1350,22 +1140,23 @@ function History:ns()
     return ns
 end
 
----@param win integer?
-function History:set_win(win)
-    self._win = win
-    if not win then
-        -- Window closed: the next open starts pinned to the latest content.
-        self._auto_follow = true
-        self._pending_cursor = nil
-    end
+---@return pi.ChatHistoryView
+function History:view()
+    return self._view
 end
 
+---@return integer
+function History:status_virt_line_count()
+    return self._status_virt_line_count
+end
+
+---@param which "first"|"last"
 ---@return integer?
-function History:win()
-    if self._win and vim.api.nvim_win_is_valid(self._win) then
-        return self._win
+function History:agent_response_extmark(which)
+    if which == "first" then
+        return self._current_turn_first_agent_response_extmark_id
     end
-    return nil
+    return self._current_turn_last_agent_response_extmark_id
 end
 
 ---@alias pi.Status { type: "agent", text: string } | { type: "compaction" } | { type: "summary", text: string }
@@ -1401,10 +1192,10 @@ function History:set_status(status)
         self:_emit_status()
         -- Force scroll (bypass _scroll_scheduled guard) so the turn start is
         -- visible even if a prior scroll is still pending.
-        if text and self:_should_auto_scroll() then
-            self:_scroll_to_bottom()
+        if text and self._view:should_auto_scroll() then
+            self._view:scroll_to_bottom()
         else
-            self:_maybe_scroll()
+            self._view:maybe_scroll()
         end
 
         -- Stop existing timer — rate may have changed between spinner types.
@@ -1644,7 +1435,7 @@ function History:add_user_message(msg, timestamp, image_count, queue_type)
                 hl_group = "PiMessageAttachments",
             })
         end
-        self:_scroll_to_bottom()
+        self._view:scroll_to_bottom()
     end)
 end
 
@@ -1779,8 +1570,7 @@ function History:on_agent_end(done_verb, opts)
         -- Attach completion as virtual text on the last non-empty prose line
         local last_line_idx = vim.api.nvim_buf_line_count(self._buf) - 1
         local last_text = vim.api.nvim_buf_get_lines(self._buf, last_line_idx, last_line_idx + 1, false)[1] or ""
-        local win_width = self._win and vim.api.nvim_win_is_valid(self._win) and vim.api.nvim_win_get_width(self._win)
-            or 80
+        local win_width = self._view:width()
         if last_text ~= "" and (#last_text + #suffix) < win_width then
             vim.api.nvim_buf_set_extmark(self._buf, ns, last_line_idx, #last_text, {
                 virt_text = { { suffix, completion_hl } },
@@ -1796,20 +1586,6 @@ function History:on_agent_end(done_verb, opts)
             })
         end
     end)
-end
-
----@return integer text-area width of the history window in columns (80 when not shown)
-function History:_history_width()
-    if self._win and vim.api.nvim_win_is_valid(self._win) then
-        -- Exclude signcolumn/foldcolumn/number offsets (same pattern as the
-        -- statusline's text_area_width): the rail lives in the text area.
-        local info = vim.fn.getwininfo(self._win)
-        if info and info[1] then
-            return math.max(1, info[1].width - info[1].textoff)
-        end
-        return vim.api.nvim_win_get_width(self._win)
-    end
-    return 80
 end
 
 ---@param error_message string
@@ -1829,7 +1605,7 @@ function History:on_error(error_message, opts)
         -- start at column 0, breaking the block apart. The -1 leaves headroom
         -- for terminal fonts that render PUA glyphs a cell wider than
         -- utf8proc reports (see the _set_thinking_preview note).
-        local body_w = math.max(16, self:_history_width() - 2 - prefix_w - 1)
+        local body_w = math.max(16, self._view:text_width() - 2 - prefix_w - 1)
         local error_lines = {}
         for i, raw in ipairs(vim.split(error_message, "\n", { plain = true })) do
             for j, chunk in ipairs(Text.wrap(raw, body_w)) do
@@ -1863,7 +1639,7 @@ function History:on_error(error_message, opts)
                 hl_mode = "replace",
             })
         end
-        self:_maybe_scroll()
+        self._view:maybe_scroll()
     end)
 end
 
@@ -1876,7 +1652,7 @@ function History:_append_system_error_block(error_message, timestamp, opts)
     local time_sep = " "
     local label_line = icon .. time_sep .. time_str
     -- Hard-wrap (see on_error): soft-wrapped continuations would lose the rail.
-    local body_w = math.max(16, self:_history_width() - 2 - 1)
+    local body_w = math.max(16, self._view:text_width() - 2 - 1)
     local error_lines = {}
     for _, raw in ipairs(vim.split(error_message, "\n", { plain = true })) do
         for _, chunk in ipairs(Text.wrap(raw, body_w)) do
@@ -1925,7 +1701,7 @@ function History:_append_system_error_block(error_message, timestamp, opts)
             priority = STARTUP_HL_PRIORITY,
         })
     end
-    self:_maybe_scroll()
+    self._view:maybe_scroll()
 end
 
 ---@param sections table[]
@@ -2089,7 +1865,7 @@ function History:_build_startup_error_lines(base_row)
             hl = "PiMessageDateTime",
         }
         -- Hard-wrap (see on_error): keeps long stderr lines inside the panel.
-        local body_w = math.max(16, self:_history_width() - 2)
+        local body_w = math.max(16, self._view:text_width() - 2)
         for _, raw in ipairs(vim.split(entry.message, "\n", { plain = true })) do
             for _, line in ipairs(Text.wrap(raw, body_w)) do
                 lines[#lines + 1] = line
@@ -2153,7 +1929,7 @@ function History:_apply_startup_block(lines, marks, scroll_to_bottom)
     end
     self:_update_status_extmark()
     if scroll_to_bottom then
-        self:_scroll_to_bottom()
+        self._view:scroll_to_bottom()
     end
 end
 
@@ -2207,19 +1983,23 @@ end
 ---@param check_cursor? boolean default true
 ---@return boolean toggled true if the block was toggled
 function History:toggle_startup_block(check_cursor)
+    if check_cursor ~= false then
+        return self._view:toggle_startup_block()
+    end
     if not self._startup_block_compact_lines or not self._startup_block_expanded_lines then
         return false
     end
-    if check_cursor ~= false then
-        local win = self:win()
-        if not win then
-            return false
-        end
-        local cursor_row = vim.api.nvim_win_get_cursor(win)[1] - 1 -- 0-indexed
-        local end_row = self._startup_block_line_count
-        if cursor_row >= end_row then
-            return false
-        end
+    return self:_set_startup_block_expanded(not self._startup_block_expanded)
+end
+
+---@param cursor_row integer 0-indexed
+---@return boolean toggled
+function History:toggle_startup_block_at(cursor_row)
+    if not self._startup_block_compact_lines or not self._startup_block_expanded_lines then
+        return false
+    end
+    if cursor_row >= self._startup_block_line_count then
+        return false
     end
     return self:_set_startup_block_expanded(not self._startup_block_expanded)
 end
@@ -2293,7 +2073,7 @@ function History:_replace_compaction_block(block)
     block.anchor = vim.api.nvim_buf_set_extmark(self._buf, ns, start_row, 0, {})
     self:_apply_compaction_marks(start_row, marks)
     self:_update_status_extmark()
-    self:_maybe_scroll()
+    self._view:maybe_scroll()
 end
 
 ---@param summary string
@@ -2316,7 +2096,7 @@ function History:_append_compaction_summary(summary, tokens_before)
     block.line_count = #lines
     self._compaction_blocks[#self._compaction_blocks + 1] = block
     self:_apply_compaction_marks(start, marks)
-    self:_scroll_to_bottom()
+    self._view:scroll_to_bottom()
 end
 
 ---@param summary string
@@ -2343,11 +2123,12 @@ end
 
 ---@return boolean toggled
 function History:toggle_compaction_block()
-    local win = self:win()
-    if not win then
-        return false
-    end
-    local cursor_row = vim.api.nvim_win_get_cursor(win)[1] - 1
+    return self._view:toggle_compaction_block()
+end
+
+---@param cursor_row integer 0-indexed
+---@return boolean toggled
+function History:toggle_compaction_block_at(cursor_row)
     for _, block in ipairs(self._compaction_blocks) do
         local pos = vim.api.nvim_buf_get_extmark_by_id(self._buf, ns, block.anchor, {})
         local start_row = pos[1]
@@ -2516,7 +2297,7 @@ function History:on_tool_start(tool_name, tool_call_id, tool_input)
 
             self._last_was_inline = true
             self:_update_status_extmark()
-            self:_maybe_scroll()
+            self._view:maybe_scroll()
             return
         end
 
@@ -2663,8 +2444,8 @@ function History:on_tool_end(tool_name, tool_call_id, result, is_error)
 
             self._needs_breathing_line = true
             self:_update_status_extmark()
-            if self:_should_auto_scroll() then
-                self:_scroll_to_bottom()
+            if self._view:should_auto_scroll() then
+                self._view:scroll_to_bottom()
             end
             return
         end
@@ -2733,8 +2514,8 @@ function History:on_tool_end(tool_name, tool_call_id, result, is_error)
 
         self._needs_breathing_line = true
 
-        if self:_should_auto_scroll() then
-            self:_scroll_to_bottom()
+        if self._view:should_auto_scroll() then
+            self._view:scroll_to_bottom()
         end
     end)
 end
@@ -2762,11 +2543,8 @@ function History:_maybe_collapse_tool(tool_call_id)
 
     local input_lines, output_lines, has_output = Tools.extract_tool_sections(self, block)
     -- Subtract indent width so truncation accounts for body line prefix
-    local win_width = self._win and vim.api.nvim_win_is_valid(self._win) and vim.api.nvim_win_get_width(self._win) or 0
     local indent_w = vim.fn.strdisplaywidth(Tools.GLYPHS.INDENT)
-    local gutters = (self._win and vim.wo[self._win].foldcolumn or "0")
-    local gutter_w = tonumber(gutters) or 0
-    local max_width = win_width > 0 and (win_width - indent_w - gutter_w) or 0
+    local max_width = self._view:collapse_width(indent_w)
     if not Tools.should_collapse(input_lines, output_lines, input_vis, output_vis, max_width) then
         return
     end
@@ -2860,12 +2638,12 @@ end
 --- Toggle expand/collapse for the tool block under the cursor.
 ---@return boolean toggled true if a tool block was toggled
 function History:toggle_tool_block()
-    local win = self:win()
-    if not win then
-        return false
-    end
-    local cursor_row = vim.api.nvim_win_get_cursor(win)[1] - 1 -- 0-indexed
+    return self._view:toggle_tool_block()
+end
 
+---@param cursor_row integer 0-indexed
+---@return boolean toggled
+function History:toggle_tool_block_at(cursor_row)
     -- Find the block containing the cursor
     for _, block in pairs(self._tool_blocks) do
         if block.end_extmark and block.collapsed_inner_lines then
@@ -3150,8 +2928,8 @@ function History:_apply_tool_update(tool_call_id, msg)
     block.live_update_line_count = #lines
     self:_apply_tool_live_update_extmarks(start_row, lines)
     self:_update_status_extmark()
-    if self:_should_auto_scroll() then
-        self:_scroll_to_bottom()
+    if self._view:should_auto_scroll() then
+        self._view:scroll_to_bottom()
     end
 end
 
@@ -3339,7 +3117,7 @@ function History:on_bash_start(id, command, exclude_from_context)
         self:_flush_stream_bash()
         self._bash_start_pending[id] = nil
         self:_update_status_extmark()
-        self:_maybe_scroll()
+        self._view:maybe_scroll()
     end)
 end
 
@@ -3416,8 +3194,8 @@ function History:_apply_bash_output(block, delta)
     end
 
     self:_update_status_extmark()
-    if self:_should_auto_scroll() then
-        self:_scroll_to_bottom()
+    if self._view:should_auto_scroll() then
+        self._view:scroll_to_bottom()
     end
 end
 
@@ -3540,8 +3318,8 @@ function History:on_bash_end(id, result)
 
         self._needs_breathing_line = true
         self:_update_status_extmark()
-        if self:_should_auto_scroll() then
-            self:_scroll_to_bottom()
+        if self._view:should_auto_scroll() then
+            self._view:scroll_to_bottom()
         end
     end)
 end
@@ -3652,7 +3430,7 @@ function History:on_thinking_start(opts)
         -- Deltas that arrived before the accumulator existed land now.
         self:_flush_stream_thinking()
         self:_update_status_extmark()
-        self:_maybe_scroll()
+        self._view:maybe_scroll()
     end)
 end
 
@@ -3791,12 +3569,12 @@ end
 --- Toggle expand/collapse for the thinking block under the cursor.
 ---@return boolean toggled
 function History:toggle_thinking_block()
-    local win = self:win()
-    if not win then
-        return false
-    end
-    local cursor_row = vim.api.nvim_win_get_cursor(win)[1] - 1
+    return self._view:toggle_thinking_block()
+end
 
+---@param cursor_row integer 0-indexed
+---@return boolean toggled
+function History:toggle_thinking_block_at(cursor_row)
     for _, block in ipairs(self._thinking_blocks) do
         if not block.visible then
             goto continue
@@ -3906,8 +3684,8 @@ function History:add_pending_queue_entry(queue_type, display_text, expanded_text
     }
     self:_update_status_extmark()
     self:_emit_queue_count()
-    if self:_should_auto_scroll() then
-        self:_scroll_to_bottom()
+    if self._view:should_auto_scroll() then
+        self._view:scroll_to_bottom()
     end
 end
 
@@ -3955,8 +3733,8 @@ end
 function History:set_vision_pending(entry)
     self._vision_pending = entry
     self:_update_status_extmark()
-    if entry and self:_should_auto_scroll() then
-        self:_scroll_to_bottom()
+    if entry and self._view:should_auto_scroll() then
+        self._view:scroll_to_bottom()
     end
 end
 
@@ -4123,114 +3901,6 @@ function History:clear()
     end)
     self:_emit_status()
     self:_emit_queue_count()
-end
-
--- ---------------------------------------------------------------------------
--- Open file under cursor
--- ---------------------------------------------------------------------------
-
---- Resolve a path candidate to an absolute path when it exists as a file.
----@param candidate string
----@return string?
-local function resolve_file(candidate)
-    if candidate == "" then
-        return nil
-    end
-    local abs = vim.fn.fnamemodify(candidate, ":p")
-    local stat = vim.uv.fs_stat(abs)
-    if stat and stat.type == "file" then
-        return abs
-    end
-    return nil
-end
-
---- Extract a file path (and optional line number) from a history line. Handles
---- @mentions (with optional #L<start>), path:line suffixes, and bare paths
---- (tool body lines contain exactly the path).
----@param line string
----@return string? path
----@return integer? lnum
-local function extract_path(line)
-    local trimmed = vim.trim(line)
-    if trimmed == "" then
-        return nil, nil
-    end
-
-    -- @mention with #L<start>[-<end>]
-    local mention, lnum = trimmed:match("@(%S-)#L(%d+)")
-    if mention and mention ~= "" then
-        return mention, tonumber(lnum)
-    end
-
-    -- @mention without a line range
-    local m = trimmed:match("@(%S+)")
-    if m then
-        m = m:gsub("[.,;:)]+$", "")
-        return m, nil
-    end
-
-    -- bare path with a :<line> suffix
-    local p, ln = trimmed:match("^(%S+):(%d+)$")
-    if p then
-        return p, tonumber(ln)
-    end
-
-    -- whole line as a path
-    return trimmed, nil
-end
-
-local PI_PANEL_FILETYPES = {
-    [Ft.history] = true,
-    [Ft.prompt] = true,
-    [Ft.attachments] = true,
-    [Ft.dialog] = true,
-    [Ft.sessions] = true,
-}
-
---- Open the file referenced on the history line under the cursor in an editor
---- window (never a π panel, so the chat stays visible), jumping to a line when
---- one is indicated. Returns true when a file was opened.
----@return boolean
-function History:goto_path_at_cursor()
-    if not self._buf or not vim.api.nvim_buf_is_valid(self._buf) then
-        return false
-    end
-    local win = self._win
-    if not win or not vim.api.nvim_win_is_valid(win) then
-        return false
-    end
-    local row = vim.api.nvim_win_get_cursor(win)[1]
-    local line = vim.api.nvim_buf_get_lines(self._buf, row - 1, row, false)[1] or ""
-    local candidate, lnum = extract_path(line)
-    if not candidate then
-        return false
-    end
-    local abs = resolve_file(candidate)
-    if not abs then
-        return false
-    end
-
-    -- Prefer an existing non-π window in the current tab. Skip windows with
-    -- 'winfixbuf' enabled (π panels, the sessions list, or anything the user
-    -- or another plugin pinned): :edit would fail there with E1513.
-    local target
-    for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-        local b = vim.api.nvim_win_get_buf(w)
-        if not PI_PANEL_FILETYPES[vim.bo[b].filetype] and not vim.wo[w].winfixbuf then
-            target = w
-            break
-        end
-    end
-    if target then
-        vim.api.nvim_set_current_win(target)
-    else
-        vim.cmd("botright vsplit")
-    end
-    vim.cmd("edit " .. vim.fn.fnameescape(abs))
-    if lnum and lnum > 0 then
-        pcall(vim.api.nvim_win_set_cursor, 0, { lnum, 0 })
-    end
-    return true
 end
 
 return History

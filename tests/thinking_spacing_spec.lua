@@ -8,7 +8,7 @@
 -- blank + the breathing-line flag.
 
 local Config = require("pi.config")
-local History = require("pi.ui.chat.history")
+local History = require("pi.sessions.chat_history")
 
 local function pump(ms)
     vim.wait(ms or 60)

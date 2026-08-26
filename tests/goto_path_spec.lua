@@ -8,7 +8,7 @@
 
 local Config = require("pi.config")
 local Ft = require("pi.filetypes")
-local History = require("pi.ui.chat.history")
+local History = require("pi.sessions.chat_history")
 local SessionList = require("pi.ui.sessions")
 
 --- Windows that existed before the test started; restored in after_each.
@@ -36,7 +36,7 @@ local function open_history_win(h)
     local win = vim.api.nvim_get_current_win()
     vim.api.nvim_win_set_buf(win, h:buf())
     vim.wo[win].winfixbuf = true
-    h:set_win(win)
+    h:view():set_win(win)
     return win
 end
 
@@ -49,7 +49,7 @@ local function goto_first_line(h, hist_win)
     vim.api.nvim_set_current_win(hist_win)
     vim.api.nvim_win_set_cursor(hist_win, { 1, 0 })
     local ok, opened = pcall(function()
-        return h:goto_path_at_cursor()
+        return h:view():goto_path_at_cursor()
     end)
     return ok, opened
 end

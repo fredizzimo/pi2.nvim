@@ -8,7 +8,7 @@
 -- the turn (thinking, thinking, tool instead of thinking, tool, thinking).
 
 local Config = require("pi.config")
-local History = require("pi.ui.chat.history")
+local History = require("pi.sessions.chat_history")
 
 local TAB = 901
 
