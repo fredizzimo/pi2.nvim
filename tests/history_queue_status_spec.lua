@@ -6,6 +6,7 @@
 
 local Config = require("pi.config")
 local History = require("pi.sessions.chat_history")
+local HistoryView = require("pi.ui.chat.history_view")
 
 local ns = vim.api.nvim_create_namespace("pi-chat")
 local TAB = 960
@@ -28,7 +29,9 @@ describe("history queue status rendering", function()
     local function setup_history(line_count)
         local h = History.new(TAB)
         vim.api.nvim_win_set_buf(0, h:buf())
-        h:view():set_win(0)
+        local view = HistoryView.new(h)
+        view:set_win(0)
+        view:attach()
         if line_count and line_count > 1 then
             h:_with_modifiable(function()
                 local lines = {}

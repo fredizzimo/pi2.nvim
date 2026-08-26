@@ -5,6 +5,7 @@
 -- within one 30ms flush window.
 
 local History = require("pi.sessions.chat_history")
+local HistoryView = require("pi.ui.chat.history_view")
 
 local TAB = 961
 
@@ -15,13 +16,16 @@ end
 describe("history auto-follow state (issue #90)", function()
     ---@type pi.ChatHistory
     local h
+    local view
     local win
 
     before_each(function()
         h = History.new(TAB)
         win = vim.api.nvim_get_current_win()
         vim.api.nvim_win_set_buf(win, h:buf())
-        h:view():set_win(win)
+        view = HistoryView.new(h)
+        view:set_win(win)
+        view:attach()
         h:on_agent_start(nil)
         pump(60)
     end)
@@ -82,12 +86,12 @@ describe("history auto-follow state (issue #90)", function()
         stream("chunk one\nchunk two\n")
         assert.are.equal(total(), cursor_line())
 
-        h:view():scroll("up", 2)
+        view:scroll("up", 2)
         pump(30)
         stream("peek delta\n")
         assert.are.equal(total() - 1, cursor_line(), "scroll('up') must detach even though the cursor is at the bottom")
 
-        h:view():scroll_to_bottom()
+        view:scroll_to_bottom()
         pump(30)
         stream("attached delta\n")
         assert.are.equal(total(), cursor_line(), "scroll_to_bottom() must re-attach")
@@ -95,11 +99,11 @@ describe("history auto-follow state (issue #90)", function()
 
     it("scroll('down') re-attaches when the cursor is back on the last line", function()
         stream("chunk one\n")
-        h:view():scroll("up", 2)
-        assert.is_false(h:view()._auto_follow)
-        h:view():scroll("down", 2)
+        view:scroll("up", 2)
+        assert.is_false(view._auto_follow)
+        view:scroll("down", 2)
         pump(30)
-        assert.is_true(h:view()._auto_follow, "cursor never left the last line, so scrolling down re-attaches")
+        assert.is_true(view._auto_follow, "cursor never left the last line, so scrolling down re-attaches")
     end)
 
     it("programmatic scrolls do not look like user movement", function()
@@ -108,14 +112,14 @@ describe("history auto-follow state (issue #90)", function()
 
         -- Our own scroll records a pending cursor; a matching CursorMoved
         -- must not toggle the follow state.
-        h:view():scroll_to_bottom()
+        view:scroll_to_bottom()
         pump(30)
-        assert.is_true(h:view()._auto_follow)
+        assert.is_true(view._auto_follow)
 
         -- Consecutive follow scrolls keep following on.
         stream("chunk two\n")
         stream("chunk three\n")
-        assert.is_true(h:view()._auto_follow)
+        assert.is_true(view._auto_follow)
         assert.are.equal(total(), cursor_line())
     end)
 
@@ -124,7 +128,7 @@ describe("history auto-follow state (issue #90)", function()
             stream("prefill " .. i .. "\n")
         end
         assert.are.equal(total(), cursor_line())
-        local parked_pending = h:view()._pending_cursor
+        local parked_pending = view._pending_cursor
         assert.is_truthy(parked_pending)
 
         -- What tool-block collapse / bash cleanup do in a real turn: delete
@@ -135,7 +139,7 @@ describe("history auto-follow state (issue #90)", function()
             vim.api.nvim_buf_set_lines(h:buf(), 2, 8, false, {})
         end)
         pump(30)
-        assert.is_true(h:view()._auto_follow, "shrink must not detach follow")
+        assert.is_true(view._auto_follow, "shrink must not detach follow")
 
         stream("post-shrink content\n")
         assert.are.equal(total(), cursor_line(), "streaming must re-pin after a shrink")
@@ -154,7 +158,7 @@ describe("history auto-follow state (issue #90)", function()
         end
         h:on_tool_end("bash", "t-shrink", table.concat(long_out, "\n"), false)
         pump(60)
-        assert.is_true(h:view()._auto_follow, "collapse shrink must not detach follow")
+        assert.is_true(view._auto_follow, "collapse shrink must not detach follow")
 
         -- Thinking block lands at the bottom afterwards; the turn keeps
         -- streaming and the view must ride the bottom.

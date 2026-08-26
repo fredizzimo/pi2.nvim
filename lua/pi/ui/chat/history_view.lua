@@ -1,6 +1,6 @@
 --- Window integration for a session-owned chat history buffer.
 
----@class pi.ChatHistoryView
+---@class pi.ChatHistoryView: pi.ChatHistoryViewSink
 ---@field _history pi.ChatHistory
 ---@field _win integer?
 ---@field _scroll_scheduled boolean
@@ -40,6 +40,15 @@ end
 ---@return integer
 function HistoryView:buf()
     return self._history:buf()
+end
+
+--- Attach this concrete view as the history model's active sink.
+function HistoryView:attach()
+    self._history:set_view(self)
+end
+
+function HistoryView:detach()
+    self._history:set_view(nil)
 end
 
 ---@param win integer?

@@ -2,8 +2,7 @@
 
 ---@class pi.ChatHistory
 ---@field _buf integer
----@field _tab pi.TabId
----@field _view pi.ChatHistoryView
+---@field _view pi.ChatHistoryViewSink
 ---@field _status_extmark_id integer?
 ---@field _status_virt_line_count integer
 ---@field _status_text string?
@@ -140,7 +139,36 @@ local Config = require("pi.config")
 local Tools = require("pi.ui.chat.tools")
 local Render = require("pi.ui.render")
 local Text = require("pi.ui.chat.text")
-local HistoryView = require("pi.ui.chat.history_view")
+
+---@class pi.ChatHistoryViewSink
+---@field with_preserved_cursor fun(self: pi.ChatHistoryViewSink, fn: fun())
+---@field text_width fun(self: pi.ChatHistoryViewSink): integer
+---@field width fun(self: pi.ChatHistoryViewSink): integer
+---@field collapse_width fun(self: pi.ChatHistoryViewSink, indent_width: integer): integer
+---@field maybe_scroll fun(self: pi.ChatHistoryViewSink)
+---@field should_auto_scroll fun(self: pi.ChatHistoryViewSink): boolean
+---@field scroll_to_bottom fun(self: pi.ChatHistoryViewSink)
+
+---@type pi.ChatHistoryViewSink
+local detached_view = {
+    with_preserved_cursor = function(_, fn)
+        fn()
+    end,
+    text_width = function()
+        return 80
+    end,
+    width = function()
+        return 80
+    end,
+    collapse_width = function()
+        return 0
+    end,
+    maybe_scroll = function() end,
+    should_auto_scroll = function()
+        return false
+    end,
+    scroll_to_bottom = function() end,
+}
 
 local ns = vim.api.nvim_create_namespace("pi-chat")
 
@@ -448,12 +476,11 @@ local function highlight_table_pipes(buf, ns_id, row, line)
     end
 end
 
----@param tab pi.TabId
+---@param _tab pi.TabId Transitional creation tab; retained until Chat creation no longer takes UI state.
 ---@param defer_filetype? boolean
 ---@return pi.ChatHistory
-function History.new(tab, defer_filetype)
+function History.new(_tab, defer_filetype)
     local self = setmetatable({}, History)
-    self._tab = tab
     self._status_extmark_id = nil
     self._status_text = nil
     self._status_start_time = nil
@@ -516,7 +543,7 @@ function History.new(tab, defer_filetype)
     vim.bo[self._buf].bufhidden = "hide"
     vim.bo[self._buf].modifiable = false
 
-    self._view = HistoryView.new(self)
+    self._view = detached_view
 
     if not defer_filetype then
         self:finalize_filetype()
@@ -1140,9 +1167,10 @@ function History:ns()
     return ns
 end
 
----@return pi.ChatHistoryView
-function History:view()
-    return self._view
+--- Set the active history view sink. Rendering uses detached display fallbacks without one.
+---@param view pi.ChatHistoryViewSink?
+function History:set_view(view)
+    self._view = view or detached_view
 end
 
 ---@return integer
@@ -1977,14 +2005,12 @@ function History:_render_startup_block(scroll_to_bottom)
     self:_apply_startup_block(lines, marks, scroll_to_bottom)
 end
 
---- Toggle the startup block between compact and expanded.
---- With check_cursor=true (default), only toggles if the cursor is on the block.
---- With check_cursor=false, toggles unconditionally (for commands).
----@param check_cursor? boolean default true
+--- Toggle the startup block unconditionally (for commands).
+---@param check_cursor? boolean Retained for compatibility; only false performs the model operation.
 ---@return boolean toggled true if the block was toggled
 function History:toggle_startup_block(check_cursor)
     if check_cursor ~= false then
-        return self._view:toggle_startup_block()
+        return false
     end
     if not self._startup_block_compact_lines or not self._startup_block_expanded_lines then
         return false
@@ -2119,11 +2145,6 @@ function History:_set_compaction_block_expanded(block, expanded)
     block.expanded = expanded
     self:_replace_compaction_block(block)
     return true
-end
-
----@return boolean toggled
-function History:toggle_compaction_block()
-    return self._view:toggle_compaction_block()
 end
 
 ---@param cursor_row integer 0-indexed
@@ -2635,12 +2656,7 @@ function History:_set_tool_block_expanded(target_block, expanded)
     return true
 end
 
---- Toggle expand/collapse for the tool block under the cursor.
----@return boolean toggled true if a tool block was toggled
-function History:toggle_tool_block()
-    return self._view:toggle_tool_block()
-end
-
+--- Toggle expand/collapse for the tool block at a buffer row.
 ---@param cursor_row integer 0-indexed
 ---@return boolean toggled
 function History:toggle_tool_block_at(cursor_row)
@@ -3566,12 +3582,7 @@ function History:toggle_thinking()
     end)
 end
 
---- Toggle expand/collapse for the thinking block under the cursor.
----@return boolean toggled
-function History:toggle_thinking_block()
-    return self._view:toggle_thinking_block()
-end
-
+--- Toggle expand/collapse for the thinking block at a buffer row.
 ---@param cursor_row integer 0-indexed
 ---@return boolean toggled
 function History:toggle_thinking_block_at(cursor_row)

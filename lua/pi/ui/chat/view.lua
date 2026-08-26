@@ -16,6 +16,8 @@ ChatView.__index = ChatView
 
 local Config = require("pi.config")
 local Layout = require("pi.ui.chat.layout")
+local HistoryView = require("pi.ui.chat.history_view")
+local PromptView = require("pi.ui.chat.prompt_view")
 local Zen = require("pi.ui.chat.zen")
 
 ---@param tab pi.TabId
@@ -29,9 +31,11 @@ function ChatView.new(tab, mode, history, prompt, attachments)
     self._tab = tab
     self._layout_mode = mode
     self._history = history
-    self._history_view = history:view()
+    self._history_view = HistoryView.new(history)
     self._prompt = prompt
-    self._prompt_view = prompt:view()
+    self._prompt_view = PromptView.new(prompt, tab)
+    self._history_view:attach()
+    self._prompt_view:attach()
     self._attachments = attachments
     self._layout = Layout.new(mode, self._history_view, self._prompt_view, attachments)
     self._layouts = { [tab] = self._layout }
@@ -130,6 +134,11 @@ function ChatView:prompt_view()
     return self._prompt_view
 end
 
+---@return pi.ChatHistoryView
+function ChatView:history_view()
+    return self._history_view
+end
+
 ---@param tab pi.TabId
 ---@return pi.ChatLayout
 function ChatView:_layout_for(tab)
@@ -145,9 +154,11 @@ end
 function ChatView:select(tab)
     self._tab = tab
     self._layout = self:_layout_for(tab)
+    self._history_view:attach()
     self._history_view:set_win(self._layout:history_win())
     self._prompt_view:set_tab(tab)
     self._prompt_view:set_win(self._layout:prompt_win())
+    self._prompt_view:attach()
 end
 
 ---@param tab pi.TabId
@@ -162,6 +173,9 @@ function ChatView:detach(tab)
         local attached_tab = next(self._layouts)
         if attached_tab then
             self:select(attached_tab)
+        else
+            self._history_view:detach()
+            self._prompt_view:detach()
         end
     end
 end
@@ -225,6 +239,8 @@ function ChatView:hide_all()
     for _, layout in pairs(self._layouts) do
         layout:hide()
     end
+    self._history_view:detach()
+    self._prompt_view:detach()
 end
 
 function ChatView:on_resize()

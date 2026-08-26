@@ -282,7 +282,7 @@ end
 --- Toggle the expandable history block under the cursor.
 ---@return boolean changed
 function Chat:toggle_block_under_cursor()
-    local history_view = self._history:view()
+    local history_view = self._view:history_view()
     if history_view:toggle_startup_block() then
         return true
     elseif history_view:toggle_compaction_block() then
@@ -573,7 +573,7 @@ end
 --- window, never a π panel). Returns true when a file was opened.
 ---@return boolean
 function Chat:goto_path_at_cursor()
-    return self._history:view():goto_path_at_cursor()
+    return self._view:history_view():goto_path_at_cursor()
 end
 
 --- Send the current prompt contents as a message.
@@ -1236,22 +1236,22 @@ end
 ---@param direction "up"|"down"
 ---@param lines? integer lines to scroll (default 15)
 function Chat:scroll_history(direction, lines)
-    self._history:view():scroll(direction, lines)
+    self._view:history_view():scroll(direction, lines)
 end
 
 --- Scroll the history window to the bottom (most recent message).
 function Chat:scroll_history_to_bottom()
-    self._history:view():scroll_to_bottom()
+    self._view:history_view():scroll_to_bottom()
 end
 
 --- Scroll the history window to the first agent response in the latest user turn.
 function Chat:scroll_history_to_first_agent_response()
-    self._history:view():scroll_to_first_agent_response()
+    self._view:history_view():scroll_to_first_agent_response()
 end
 
 --- Scroll the history window to the last agent response in the latest user turn.
 function Chat:scroll_history_to_last_agent_response()
-    self._history:view():scroll_to_last_agent_response()
+    self._view:history_view():scroll_to_last_agent_response()
 end
 
 ---@param path string

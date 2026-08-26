@@ -4,14 +4,13 @@
 ---@field _buf integer
 ---@field _statusline pi.StatusLine
 ---@field _attachments pi.ChatAttachments
----@field _tab pi.TabId
 ---@field _bash_mode boolean
 ---@field _on_bash_mode_change fun(is_bash: boolean)?
 ---@field _history pi.PromptHistoryStore?
 ---@field _history_nav pi.PromptHistoryNav?
 ---@field _cwd string?
 ---@field _last_applied_text string?
----@field _view pi.ChatPromptView
+---@field _view pi.ChatPromptViewSink
 local Prompt = {}
 Prompt.__index = Prompt
 
@@ -22,17 +21,25 @@ local Decorators = require("pi.ui.chat.decorators")
 local Draft = require("pi.draft")
 local Paste = require("pi.paste")
 local StatusLine = require("pi.sessions.statusline")
-local PromptView = require("pi.ui.chat.prompt_view")
 local PromptHistory = require("pi.prompt_history")
 
----@param tab pi.TabId
+---@class pi.ChatPromptViewSink
+---@field refresh fun(self: pi.ChatPromptViewSink)
+---@field move_cursor_to_end fun(self: pi.ChatPromptViewSink, lines: string[])
+
+---@type pi.ChatPromptViewSink
+local detached_view = {
+    refresh = function() end,
+    move_cursor_to_end = function() end,
+}
+
+---@param _tab pi.TabId Transitional creation tab; retained until Chat creation no longer takes UI state.
 ---@param attachments pi.ChatAttachments
 ---@param defer_filetype? boolean
 ---@return pi.ChatPrompt
-function Prompt.new(tab, attachments, defer_filetype)
+function Prompt.new(_tab, attachments, defer_filetype)
     local self = setmetatable({}, Prompt)
     self._attachments = attachments
-    self._tab = tab
     self._bash_mode = false
     self._on_bash_mode_change = nil
     self._history = nil
@@ -83,7 +90,7 @@ function Prompt.new(tab, attachments, defer_filetype)
     Keys.bind_wrapped_line_navigation(self._buf)
 
     self._statusline = StatusLine.new()
-    self._view = PromptView.new(self, tab)
+    self._view = detached_view
 
     vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
         buffer = self._buf,
@@ -121,9 +128,10 @@ function Prompt:set_on_bash_mode_change(cb)
     self._on_bash_mode_change = cb
 end
 
----@return pi.ChatPromptView
-function Prompt:view()
-    return self._view
+--- Set the active prompt view sink. Prompt state remains valid while detached.
+---@param view pi.ChatPromptViewSink?
+function Prompt:set_view(view)
+    self._view = view or detached_view
 end
 
 function Prompt:_refresh_view()

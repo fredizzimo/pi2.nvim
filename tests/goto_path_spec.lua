@@ -9,6 +9,7 @@
 local Config = require("pi.config")
 local Ft = require("pi.filetypes")
 local History = require("pi.sessions.chat_history")
+local HistoryView = require("pi.ui.chat.history_view")
 local SessionList = require("pi.ui.sessions")
 
 --- Windows that existed before the test started; restored in after_each.
@@ -31,25 +32,29 @@ end
 --- the real layout sets) and wire it to the History.
 ---@param h pi.ChatHistory
 ---@return integer win
+---@return pi.ChatHistoryView view
 local function open_history_win(h)
     vim.cmd("topleft vsplit")
     local win = vim.api.nvim_get_current_win()
     vim.api.nvim_win_set_buf(win, h:buf())
     vim.wo[win].winfixbuf = true
-    h:view():set_win(win)
-    return win
+    local view = HistoryView.new(h)
+    view:set_win(win)
+    view:attach()
+    return win, view
 end
 
 --- Focus the first history line and invoke goto_path_at_cursor.
 ---@param h pi.ChatHistory
 ---@param hist_win integer
+---@param view pi.ChatHistoryView
 ---@return boolean ok
 ---@return boolean? opened
-local function goto_first_line(h, hist_win)
+local function goto_first_line(h, hist_win, view)
     vim.api.nvim_set_current_win(hist_win)
     vim.api.nvim_win_set_cursor(hist_win, { 1, 0 })
     local ok, opened = pcall(function()
-        return h:view():goto_path_at_cursor()
+        return view:goto_path_at_cursor()
     end)
     return ok, opened
 end
@@ -84,7 +89,7 @@ describe("goto_path_at_cursor window selection (issue #62)", function()
 
     it("skips the sessions list window and opens a new split (no E1513)", function()
         local h = make_history(target)
-        local hist_win = open_history_win(h)
+        local hist_win, view = open_history_win(h)
 
         -- Drop the pre-existing base window so only π windows remain.
         for _, w in ipairs(base_wins) do
@@ -105,7 +110,7 @@ describe("goto_path_at_cursor window selection (issue #62)", function()
         assert.is_true(vim.wo[sessions_win].winfixbuf)
         local sessions_buf = vim.api.nvim_win_get_buf(sessions_win)
 
-        local ok, opened = goto_first_line(h, hist_win)
+        local ok, opened = goto_first_line(h, hist_win, view)
         assert.is_true(ok, "goto_path_at_cursor must not raise E1513")
         assert.is_true(opened)
 
@@ -118,7 +123,7 @@ describe("goto_path_at_cursor window selection (issue #62)", function()
 
     it("prefers a plain editor window over the sessions list", function()
         local h = make_history(target)
-        local hist_win = open_history_win(h)
+        local hist_win, view = open_history_win(h)
 
         -- Drop the pre-existing base window so only crafted windows remain.
         for _, w in ipairs(base_wins) do
@@ -134,7 +139,7 @@ describe("goto_path_at_cursor window selection (issue #62)", function()
         local editor_win = vim.api.nvim_get_current_win()
         vim.cmd("enew")
 
-        local ok, opened = goto_first_line(h, hist_win)
+        local ok, opened = goto_first_line(h, hist_win, view)
         assert.is_true(ok)
         assert.is_true(opened)
 
@@ -144,7 +149,7 @@ describe("goto_path_at_cursor window selection (issue #62)", function()
 
     it("skips winfixbuf-pinned user windows and opens a new split", function()
         local h = make_history(target)
-        local hist_win = open_history_win(h)
+        local hist_win, view = open_history_win(h)
 
         -- Drop the pre-existing base window so only crafted windows remain.
         for _, w in ipairs(base_wins) do
@@ -158,7 +163,7 @@ describe("goto_path_at_cursor window selection (issue #62)", function()
         local pinned_buf = vim.api.nvim_get_current_buf()
         vim.wo[pinned_win].winfixbuf = true
 
-        local ok, opened = goto_first_line(h, hist_win)
+        local ok, opened = goto_first_line(h, hist_win, view)
         assert.is_true(ok, "goto_path_at_cursor must not raise E1513")
         assert.is_true(opened)
 

@@ -12,6 +12,7 @@
 --   anymore, so they are ghosts.
 
 local History = require("pi.sessions.chat_history")
+local HistoryView = require("pi.ui.chat.history_view")
 
 local TAB = 961
 
@@ -19,7 +20,9 @@ describe("history pending queue sync (queue_update)", function()
     local function setup_history()
         local h = History.new(TAB)
         vim.api.nvim_win_set_buf(0, h:buf())
-        h:view():set_win(0)
+        local view = HistoryView.new(h)
+        view:set_win(0)
+        view:attach()
         return h
     end
 

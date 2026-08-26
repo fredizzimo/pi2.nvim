@@ -1,6 +1,6 @@
 --- Window integration for a session-owned prompt buffer.
 
----@class pi.ChatPromptView
+---@class pi.ChatPromptView: pi.ChatPromptViewSink
 ---@field _prompt pi.ChatPrompt
 ---@field _win integer?
 ---@field _layout pi.LayoutMode
@@ -48,7 +48,6 @@ function PromptView.new(prompt, tab)
     self._statusline = StatusLineView.new(prompt:buf(), tab, prompt:statusline(), function()
         return self:win()
     end)
-    prompt:statusline():set_view(self._statusline)
 
     vim.api.nvim_create_autocmd("BufLeave", {
         buffer = prompt:buf(),
@@ -138,6 +137,19 @@ end
 ---@param tab pi.TabId
 function PromptView:set_tab(tab)
     self._statusline:set_tab(tab)
+end
+
+--- Attach this concrete view as the prompt and statusline's active sink.
+function PromptView:attach()
+    self._prompt:set_view(self)
+    self._prompt:statusline():set_view(self._statusline)
+    self:refresh()
+end
+
+function PromptView:detach()
+    self._prompt:set_view(nil)
+    self._prompt:statusline():set_view(nil)
+    self._statusline:destroy()
 end
 
 ---@param win integer?
