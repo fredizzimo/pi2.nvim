@@ -7,7 +7,7 @@
 ---@field _tab pi.TabId
 ---@field _bash_mode boolean
 ---@field _on_bash_mode_change fun(is_bash: boolean)?
----@field _on_view_change fun()?
+---@field _view pi.ChatPromptView
 local Prompt = {}
 Prompt.__index = Prompt
 
@@ -18,6 +18,7 @@ local Decorators = require("pi.ui.chat.decorators")
 local Draft = require("pi.draft")
 local Paste = require("pi.paste")
 local StatusLine = require("pi.ui.chat.statusline")
+local PromptView = require("pi.ui.chat.prompt_view")
 
 ---@param tab pi.TabId
 ---@param attachments pi.ChatAttachments
@@ -29,7 +30,6 @@ function Prompt.new(tab, attachments, defer_filetype)
     self._tab = tab
     self._bash_mode = false
     self._on_bash_mode_change = nil
-    self._on_view_change = nil
 
     self._buf = vim.api.nvim_create_buf(false, true)
     vim.bo[self._buf].buftype = "nofile"
@@ -76,12 +76,13 @@ function Prompt.new(tab, attachments, defer_filetype)
     self._statusline = StatusLine.new(self._buf, tab, function()
         return nil
     end)
+    self._view = PromptView.new(self)
 
     vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
         buffer = self._buf,
         callback = function()
             self:_refresh_bash_mode()
-            self:_notify_view_change()
+            self:_refresh_view()
         end,
     })
 
@@ -112,15 +113,13 @@ function Prompt:set_on_bash_mode_change(cb)
     self._on_bash_mode_change = cb
 end
 
----@param cb fun()
-function Prompt:set_on_view_change(cb)
-    self._on_view_change = cb
+---@return pi.ChatPromptView
+function Prompt:view()
+    return self._view
 end
 
-function Prompt:_notify_view_change()
-    if self._on_view_change then
-        self._on_view_change()
-    end
+function Prompt:_refresh_view()
+    self._view:refresh()
 end
 
 ---@return boolean
@@ -166,7 +165,7 @@ function Prompt:clear_text()
     if self._buf and vim.api.nvim_buf_is_valid(self._buf) then
         vim.api.nvim_buf_set_lines(self._buf, 0, -1, false, { "" })
         self:_refresh_bash_mode()
-        self:_notify_view_change()
+        self:_refresh_view()
     end
 end
 
@@ -178,7 +177,7 @@ function Prompt:set_text(text)
         local lines = text == "" and { "" } or vim.split(text, "\n", { plain = true })
         vim.api.nvim_buf_set_lines(self._buf, 0, -1, false, lines)
         self:_refresh_bash_mode()
-        self:_notify_view_change()
+        self:_refresh_view()
         self:_save_draft()
     end
 end
@@ -201,7 +200,7 @@ function Prompt:set_workspace(cwd)
     if draft and draft ~= "" then
         vim.api.nvim_buf_set_lines(self._buf, 0, -1, false, vim.split(draft, "\n", { plain = true }))
         self:_refresh_bash_mode()
-        self:_notify_view_change()
+        self:_refresh_view()
     end
 end
 

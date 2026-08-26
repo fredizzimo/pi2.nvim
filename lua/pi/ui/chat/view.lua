@@ -15,7 +15,6 @@ ChatView.__index = ChatView
 
 local Config = require("pi.config")
 local Layout = require("pi.ui.chat.layout")
-local PromptView = require("pi.ui.chat.prompt_view")
 local Zen = require("pi.ui.chat.zen")
 
 ---@param tab pi.TabId
@@ -30,7 +29,7 @@ function ChatView.new(tab, mode, history, prompt, attachments)
     self._layout_mode = mode
     self._history = history
     self._prompt = prompt
-    self._prompt_view = PromptView.new(prompt)
+    self._prompt_view = prompt:view()
     self._attachments = attachments
     self._layout = Layout.new(mode, history, self._prompt_view, attachments)
     self._layouts = { [tab] = self._layout }
