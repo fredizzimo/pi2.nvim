@@ -146,6 +146,7 @@ function ChatView:select(tab)
     self._tab = tab
     self._layout = self:_layout_for(tab)
     self._history_view:set_win(self._layout:history_win())
+    self._prompt_view:set_tab(tab)
     self._prompt_view:set_win(self._layout:prompt_win())
 end
 

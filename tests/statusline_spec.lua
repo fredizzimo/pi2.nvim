@@ -1,23 +1,27 @@
--- Unit tests for pi.ui.chat.statusline: center group placement, spinner/queue
--- components, abort priority chain, and the G22 pad-scan gate.
+-- Statusline model/view coverage: active-tab rendering, center placement,
+-- spinner/queue components, abort priority, and the G22 pad-scan gate.
 
 local Config = require("pi.config")
-local StatusLine = require("pi.ui.chat.statusline")
+local StatusLine = require("pi.sessions.statusline")
+local StatusLineView = require("pi.ui.chat.statusline_view")
 
 local ns = vim.api.nvim_create_namespace("pi-statusline")
 
 describe("statusline", function()
     local buf
     local sl
+    local view
     local saved_statusline_cfg
 
     before_each(function()
         saved_statusline_cfg = Config.options.statusline
         buf = vim.api.nvim_create_buf(false, true)
         vim.api.nvim_win_set_buf(0, buf)
-        sl = StatusLine.new(buf, 1, function()
+        sl = StatusLine.new()
+        view = StatusLineView.new(buf, vim.api.nvim_get_current_tabpage(), sl, function()
             return 0
         end)
+        sl:set_view(view)
     end)
 
     after_each(function()
@@ -52,6 +56,24 @@ describe("statusline", function()
     it("hides the spinner component when idle", function()
         local text = status_row()
         assert.is_nil(text:find("Working", 1, true))
+    end)
+
+    it("keeps state while detached without rendering an extmark", function()
+        sl:set_view(nil)
+        view:destroy()
+
+        sl:set_busy(busy_model())
+
+        assert.are.equal("Working…", sl:state().busy.text)
+        assert.are.equal(0, #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true }))
+    end)
+
+    it("renders only for the current tab", function()
+        view:set_tab(-1)
+        assert.are.equal(0, #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true }))
+
+        view:set_tab(vim.api.nvim_get_current_tabpage())
+        assert.are.equal(1, #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true }))
     end)
 
     it("renders the busy spinner centered", function()

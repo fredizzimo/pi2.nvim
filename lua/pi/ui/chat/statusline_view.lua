@@ -1,4 +1,4 @@
---- Configurable status line at the bottom of the prompt buffer.
+--- Active-tab extmark and window renderer for session statusline state.
 --- Composed of named components arranged in left/center/right groups.
 --- Renders padding virt_lines above the status to pin it to the window bottom.
 
@@ -8,40 +8,15 @@
 ---   nil                         — hidden (component not rendered)
 ---@alias pi.StatusLineComponentFn fun(state: pi.StatusLineState): string|string[][]|nil, string|nil
 
---- Display model for the busy (spinner) component, pushed by ChatHistory.
----@class pi.StatusLineBusy
----@field frame string Current spinner frame
----@field text string Status text (e.g. "Working…")
----@field elapsed string Pre-formatted elapsed time (" 12s", "" under 1s)
----@field thinking boolean Whether the model is currently thinking
-
----@class pi.StatusLineState
----@field model_id string?
----@field model_context_window integer?
----@field model_reasoning boolean
----@field thinking_level string?
----@field context_tokens integer?
----@field total_input integer
----@field total_output integer
----@field total_cache_read integer
----@field total_cache_write integer
----@field total_cost number
----@field auto_compaction boolean
----@field extensions table<string, string> Extension status values set via setStatus
----@field busy pi.StatusLineBusy? Busy/spinner display model (nil = idle)
----@field abort_hint string? Transient "press <Esc> again to abort" hint
----@field aborted_notice string? Transient "Aborted" confirmation
----@field queue_count integer Number of pending (steer/follow-up) queue entries
-
----@class pi.StatusLine
+---@class pi.StatusLineView: pi.StatusLineRenderSink
 ---@field _buf integer
 ---@field _tab pi.TabId
+---@field _statusline pi.StatusLine
 ---@field _win_fn fun(): integer?
 ---@field _extmark_id integer?
 ---@field _virt_line_count integer
----@field _state pi.StatusLineState
-local StatusLine = {}
-StatusLine.__index = StatusLine
+local StatusLineView = {}
+StatusLineView.__index = StatusLineView
 
 local Config = require("pi.config")
 local Attention = require("pi.attention")
@@ -257,168 +232,35 @@ function builtin.thinking(state)
     return state.thinking_level
 end
 
--- StatusLine
-
----@return pi.StatusLineState
-local function new_state()
-    return {
-        model_id = nil,
-        model_context_window = nil,
-        model_reasoning = false,
-        thinking_level = nil,
-        context_tokens = nil,
-        total_input = 0,
-        total_output = 0,
-        total_cache_read = 0,
-        total_cache_write = 0,
-        total_cost = 0,
-        auto_compaction = false,
-        extensions = {},
-        busy = nil,
-        abort_hint = nil,
-        aborted_notice = nil,
-        queue_count = 0,
-    }
-end
+-- StatusLineView
 
 ---@param buf integer
 ---@param tab pi.TabId
+---@param statusline pi.StatusLine
 ---@param win_fn fun(): integer?
----@return pi.StatusLine
-function StatusLine.new(buf, tab, win_fn)
-    local self = setmetatable({}, StatusLine)
+---@return pi.StatusLineView
+function StatusLineView.new(buf, tab, statusline, win_fn)
+    local self = setmetatable({}, StatusLineView)
     self._buf = buf
     self._tab = tab
+    self._statusline = statusline
     self._win_fn = win_fn
     self._extmark_id = nil
     self._virt_line_count = 0
-    self._state = new_state()
-    self:render()
     return self
 end
 
----@param win_fn fun(): integer?
-function StatusLine:set_win_fn(win_fn)
-    self._win_fn = win_fn
+---@param tab pi.TabId
+function StatusLineView:set_tab(tab)
+    self._tab = tab
     self:render()
 end
 
 --- Number of virt_lines currently rendered (padding + status).
 --- Used by PromptView:resize() to subtract padding from visual line count.
 ---@return integer
-function StatusLine:virt_line_count()
+function StatusLineView:virt_line_count()
     return self._virt_line_count
-end
-
---- Update model, thinking level, auto-compaction from get_state response.
----@param data table
-function StatusLine:update_state(data)
-    local s = self._state
-    local model = data.model
-    if model then
-        s.model_id = model.id
-        s.model_context_window = model.contextWindow
-        s.model_reasoning = model.reasoning == true
-    else
-        s.model_id = nil
-        s.model_context_window = nil
-        s.model_reasoning = false
-    end
-    s.thinking_level = data.thinkingLevel
-    if data.autoCompactionEnabled ~= nil then
-        s.auto_compaction = data.autoCompactionEnabled
-    end
-    self:render()
-end
-
---- Accumulate usage from one assistant message.
---- Token totals (input, output, cache, cost) are summed across all calls.
---- context_tokens is overwritten (not accumulated) — the latest message's
---- total is the best estimate of current context window usage
---- (matches TUI's calculateContextTokens).
---- Skips messages with zero input (aborted/errored before reaching the model).
----@param usage table
-function StatusLine:add_usage(usage)
-    if not usage or (usage.input or 0) <= 0 then
-        return
-    end
-    local s = self._state
-    s.total_input = s.total_input + (usage.input or 0)
-    s.total_output = s.total_output + (usage.output or 0)
-    s.total_cache_read = s.total_cache_read + (usage.cacheRead or 0)
-    s.total_cache_write = s.total_cache_write + (usage.cacheWrite or 0)
-    local cost = type(usage.cost) == "table" and (usage.cost.total or 0) or 0
-    s.total_cost = s.total_cost + cost
-    -- Overwrite: latest message is the best context window estimate
-    s.context_tokens = (usage.input or 0) + (usage.output or 0) + (usage.cacheRead or 0) + (usage.cacheWrite or 0)
-    self:render()
-end
-
---- Reset all usage stats (new session / clear).
-function StatusLine:reset_usage()
-    local s = self._state
-    s.context_tokens = nil
-    s.total_input = 0
-    s.total_output = 0
-    s.total_cache_read = 0
-    s.total_cache_write = 0
-    s.total_cost = 0
-    self:render()
-end
-
---- Set or clear an extension status value.
---- Called when an extension sends setStatus via extension_ui_request.
----@param key string
----@param value string? nil to clear
-function StatusLine:set_extension_status(key, value)
-    self._state.extensions[key] = value
-    self:render()
-end
-
---- Update the busy (spinner) display model; nil hides the spinner.
----@param busy pi.StatusLineBusy?
-function StatusLine:set_busy(busy)
-    self._state.busy = busy
-    self:render()
-end
-
---- Show the "press <Esc> again to abort" hint (center group).
----@param text string
-function StatusLine:set_abort_hint(text)
-    self._state.abort_hint = text
-    self:render()
-end
-
---- Hide the abort hint.
-function StatusLine:clear_abort_hint()
-    if self._state.abort_hint == nil then
-        return
-    end
-    self._state.abort_hint = nil
-    self:render()
-end
-
---- Show the transient "Aborted" confirmation (center group).
----@param text string
-function StatusLine:set_aborted_notice(text)
-    self._state.aborted_notice = text
-    self:render()
-end
-
---- Hide the aborted confirmation.
-function StatusLine:clear_aborted_notice()
-    if self._state.aborted_notice == nil then
-        return
-    end
-    self._state.aborted_notice = nil
-    self:render()
-end
-
---- Update the pending queue count shown by the queue component.
----@param count integer
-function StatusLine:set_queue_count(count)
-    self._state.queue_count = count
-    self:render()
 end
 
 --- Try to resolve a layout item as a component function.
@@ -550,14 +392,30 @@ local function truncate_chunks(chunks, avail)
     return kept, kept_width
 end
 
---- Re-render the status line extmark on the last line of the buffer.
-function StatusLine:render()
+function StatusLineView:_clear_extmark()
+    if self._extmark_id and self._buf and vim.api.nvim_buf_is_valid(self._buf) then
+        pcall(vim.api.nvim_buf_del_extmark, self._buf, ns, self._extmark_id)
+    end
+    self._extmark_id = nil
+    self._virt_line_count = 0
+end
+
+--- Re-render only while this view belongs to the current tab and has a window.
+function StatusLineView:render()
     if not self._buf or not vim.api.nvim_buf_is_valid(self._buf) then
+        return
+    end
+    if self._tab ~= vim.api.nvim_get_current_tabpage() then
+        self:_clear_extmark()
         return
     end
 
     local win = self._win_fn()
-    local width = win and text_area_width(win) or 80
+    if not win then
+        self:_clear_extmark()
+        return
+    end
+    local width = text_area_width(win)
 
     local sl_cfg = Config.options.statusline
     local layout = sl_cfg and sl_cfg.layout or {}
@@ -565,9 +423,9 @@ function StatusLine:render()
     local center_names = layout.center or { "spinner" }
     local right_names = layout.right or { "model", " · ", "thinking" }
 
-    local left_chunks, left_width = eval_side(left_names, self._state, self._tab)
-    local center_chunks, center_width = eval_side(center_names, self._state, self._tab)
-    local right_chunks, right_width = eval_side(right_names, self._state, self._tab)
+    local left_chunks, left_width = eval_side(left_names, self._statusline:state(), self._tab)
+    local center_chunks, center_width = eval_side(center_names, self._statusline:state(), self._tab)
+    local right_chunks, right_width = eval_side(right_names, self._statusline:state(), self._tab)
 
     local right_margin = 1
     local min_gap = 2
@@ -675,11 +533,8 @@ function StatusLine:render()
     end
 end
 
-function StatusLine:destroy()
-    if self._extmark_id and self._buf and vim.api.nvim_buf_is_valid(self._buf) then
-        pcall(vim.api.nvim_buf_del_extmark, self._buf, ns, self._extmark_id)
-        self._extmark_id = nil
-    end
+function StatusLineView:destroy()
+    self:_clear_extmark()
 end
 
-return StatusLine
+return StatusLineView

@@ -6,10 +6,12 @@
 ---@field _layout pi.LayoutMode
 ---@field _zen boolean
 ---@field _resume_insert? "eol"|"bol"|"mid"
+---@field _statusline pi.StatusLineView
 local PromptView = {}
 PromptView.__index = PromptView
 
 local Config = require("pi.config")
+local StatusLineView = require("pi.ui.chat.statusline_view")
 
 PromptView.HEIGHT = 5
 PromptView.MAX_HEIGHT = 15
@@ -36,15 +38,17 @@ local function is_visual_mode(mode)
 end
 
 ---@param prompt pi.ChatPrompt
+---@param tab pi.TabId
 ---@return pi.ChatPromptView
-function PromptView.new(prompt)
+function PromptView.new(prompt, tab)
     local self = setmetatable({}, PromptView)
     self._prompt = prompt
     self._win = nil
     self._zen = false
-    prompt:statusline():set_win_fn(function()
+    self._statusline = StatusLineView.new(prompt:buf(), tab, prompt:statusline(), function()
         return self:win()
     end)
+    prompt:statusline():set_view(self._statusline)
 
     vim.api.nvim_create_autocmd("BufLeave", {
         buffer = prompt:buf(),
@@ -114,7 +118,7 @@ end
 --- whole prompt fits again. Neovim can leave stale skipcol/topline state
 --- after a wrapped line splits before the statusline extmark is moved.
 function PromptView:_render_statusline()
-    self._prompt:statusline():render()
+    self._statusline:render()
     self:_reset_view_if_content_fits()
 end
 
@@ -129,6 +133,11 @@ function PromptView:_reset_view_if_content_fits()
     vim.api.nvim_win_call(win, function()
         vim.fn.winrestview({ topline = 1, skipcol = 0 })
     end)
+end
+
+---@param tab pi.TabId
+function PromptView:set_tab(tab)
+    self._statusline:set_tab(tab)
 end
 
 ---@param win integer?
@@ -164,7 +173,7 @@ function PromptView:resize()
     local visual_lines = vim.api.nvim_win_text_height(win, {}).all
     -- Subtract status line virt_lines (padding + status) so padding doesn't
     -- prevent the window from shrinking. Add 1 back for the status line itself.
-    local content_lines = visual_lines - self._prompt:statusline():virt_line_count() + 1
+    local content_lines = visual_lines - self._statusline:virt_line_count() + 1
     local target_height = math.max(PromptView.HEIGHT, math.min(content_lines, PromptView.MAX_HEIGHT))
     if vim.wo[win].winbar ~= "" then
         target_height = target_height + 1

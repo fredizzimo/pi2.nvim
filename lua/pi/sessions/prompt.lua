@@ -21,7 +21,7 @@ local Keys = require("pi.keys")
 local Decorators = require("pi.ui.chat.decorators")
 local Draft = require("pi.draft")
 local Paste = require("pi.paste")
-local StatusLine = require("pi.ui.chat.statusline")
+local StatusLine = require("pi.sessions.statusline")
 local PromptView = require("pi.ui.chat.prompt_view")
 local PromptHistory = require("pi.prompt_history")
 
@@ -82,10 +82,8 @@ function Prompt.new(tab, attachments, defer_filetype)
     Decorators.attach(self._buf)
     Keys.bind_wrapped_line_navigation(self._buf)
 
-    self._statusline = StatusLine.new(self._buf, tab, function()
-        return nil
-    end)
-    self._view = PromptView.new(self)
+    self._statusline = StatusLine.new()
+    self._view = PromptView.new(self, tab)
 
     vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
         buffer = self._buf,
