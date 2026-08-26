@@ -148,75 +148,6 @@ function Chat:_set_keymaps()
         end, { buffer = hbuf, desc = "Redirect to π prompt" })
     end
 
-    -- Auto-redirect when entering history from outside in side layout only.
-    vim.api.nvim_create_autocmd("WinEnter", {
-        buffer = hbuf,
-        callback = function()
-            if self._view:layout() == "float" then
-                return
-            end
-
-            local pwin = self._view:prompt_win()
-            local prev = vim.fn.win_getid(vim.fn.winnr("#"))
-            if prev == pwin then
-                return
-            end
-
-            local entered_win = vim.api.nvim_get_current_win()
-            vim.schedule(function()
-                if self._view:layout() == "float" then
-                    return
-                end
-                if vim.api.nvim_get_current_win() ~= entered_win then
-                    return
-                end
-                if pwin and vim.api.nvim_win_is_valid(pwin) then
-                    vim.api.nvim_set_current_win(pwin)
-                end
-            end)
-        end,
-    })
-
-    -- Auto-enter insert mode when focusing the prompt from outside
-    vim.api.nvim_create_autocmd("WinEnter", {
-        buffer = pbuf,
-        callback = function()
-            vim.schedule(function()
-                -- Guard: by the time this runs, focus may have moved elsewhere
-                local buf = vim.api.nvim_get_current_buf()
-                if buf ~= pbuf then
-                    return
-                end
-                Attention.dismiss_notification(self._view:tab())
-                self:_auto_dispatch_attention_on_prompt_focus()
-                if vim.api.nvim_get_current_buf() ~= pbuf then
-                    return
-                end
-                if Config.options.prompt.auto_insert == false then
-                    self._prompt._resume_insert = nil
-                elseif vim.api.nvim_get_mode().mode ~= "i" then
-                    local resume = self._prompt._resume_insert
-                    if resume then
-                        self._prompt._resume_insert = nil
-                        if resume == "eol" then
-                            vim.cmd("startinsert!")
-                        elseif resume == "mid" then
-                            -- Mid-line: move cursor right to undo the
-                            -- InsertLeave left-shift, then enter insert.
-                            vim.cmd("normal! l")
-                            vim.cmd("startinsert")
-                        else
-                            -- bol: InsertLeave doesn't shift at col 0.
-                            vim.cmd("startinsert")
-                        end
-                    else
-                        vim.cmd("startinsert")
-                    end
-                end
-            end)
-        end,
-    })
-
     -- Submit keymaps on prompt
     vim.keymap.set("n", "<CR>", function()
         self:submit()
@@ -357,19 +288,7 @@ end
 
 ---@return boolean
 function Chat:has_draft()
-    return self._prompt:text() ~= "" or self._attachments:count() > 0
-end
-
----@return boolean opened
-function Chat:_auto_dispatch_attention_on_prompt_focus()
-    local attention_config = Config.options.attention
-    if not attention_config or not attention_config.auto_open_on_prompt_focus then
-        return false
-    end
-    if not self._view:has_prompt_focus() or self:has_draft() then
-        return false
-    end
-    return require("pi.attention").open_next_for_tab(self._view:tab())
+    return self._view:has_draft()
 end
 
 --- Submit the prompt. When streaming, sends as a steer (interrupt); otherwise regular prompt.

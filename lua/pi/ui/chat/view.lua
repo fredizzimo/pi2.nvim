@@ -32,7 +32,98 @@ function ChatView.new(tab, mode, history, prompt, attachments)
     self._layout = Layout.new(mode, history, prompt, attachments)
     self._layouts = { [tab] = self._layout }
     self._zen = Zen.new(prompt)
+    self:_set_window_autocmds()
     return self
+end
+
+function ChatView:_set_window_autocmds()
+    local hbuf = self._history:buf()
+    local pbuf = self._prompt:buf()
+
+    -- Auto-redirect when entering history from outside in side layout only.
+    vim.api.nvim_create_autocmd("WinEnter", {
+        buffer = hbuf,
+        callback = function()
+            if self:layout() == "float" then
+                return
+            end
+
+            local pwin = self:prompt_win()
+            local prev = vim.fn.win_getid(vim.fn.winnr("#"))
+            if prev == pwin then
+                return
+            end
+
+            local entered_win = vim.api.nvim_get_current_win()
+            vim.schedule(function()
+                if self:layout() == "float" then
+                    return
+                end
+                if vim.api.nvim_get_current_win() ~= entered_win then
+                    return
+                end
+                if pwin and vim.api.nvim_win_is_valid(pwin) then
+                    vim.api.nvim_set_current_win(pwin)
+                end
+            end)
+        end,
+    })
+
+    -- Restore prompt insert mode and dispatch view-entry reactions only while
+    -- this presentation still owns the current window.
+    vim.api.nvim_create_autocmd("WinEnter", {
+        buffer = pbuf,
+        callback = function()
+            vim.schedule(function()
+                if vim.api.nvim_get_current_buf() ~= pbuf then
+                    return
+                end
+                require("pi.attention").dismiss_notification(self:tab())
+                self:_auto_dispatch_attention_on_prompt_focus()
+                if vim.api.nvim_get_current_buf() ~= pbuf then
+                    return
+                end
+                if Config.options.prompt.auto_insert == false then
+                    self._prompt._resume_insert = nil
+                elseif vim.api.nvim_get_mode().mode ~= "i" then
+                    local resume = self._prompt._resume_insert
+                    if resume then
+                        self._prompt._resume_insert = nil
+                        if resume == "eol" then
+                            vim.cmd("startinsert!")
+                        elseif resume == "mid" then
+                            -- Mid-line: move cursor right to undo the
+                            -- InsertLeave left-shift, then enter insert.
+                            vim.cmd("normal! l")
+                            vim.cmd("startinsert")
+                        else
+                            -- bol: InsertLeave doesn't shift at col 0.
+                            vim.cmd("startinsert")
+                        end
+                    else
+                        vim.cmd("startinsert")
+                    end
+                end
+            end)
+        end,
+    })
+end
+
+---@return boolean opened
+function ChatView:_auto_dispatch_attention_on_prompt_focus()
+    local attention_config = Config.options.attention
+    if not attention_config or not attention_config.auto_open_on_prompt_focus then
+        return false
+    end
+    if not self:has_prompt_focus() or self:has_draft() then
+        return false
+    end
+    return require("pi.attention").open_next_for_tab(self:tab())
+end
+
+---@return boolean
+function ChatView:has_draft()
+    return self._prompt:text() ~= "" or self._attachments:count() > 0
 end
 
 ---@param tab pi.TabId
