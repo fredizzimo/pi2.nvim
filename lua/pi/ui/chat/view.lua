@@ -13,6 +13,7 @@
 ---@field _prompt_views table<pi.TabId, pi.ChatPromptView>
 ---@field _attachments pi.ChatAttachments
 ---@field _zen pi.Zen
+---@field _augroup integer
 local ChatView = {}
 ChatView.__index = ChatView
 
@@ -21,6 +22,7 @@ local Layout = require("pi.ui.chat.layout")
 local HistoryView = require("pi.ui.chat.history_view")
 local PromptView = require("pi.ui.chat.prompt_view")
 local Zen = require("pi.ui.chat.zen")
+local Window = require("pi.ui.chat.window")
 
 ---@param tab pi.TabId
 ---@param mode pi.LayoutMode
@@ -44,6 +46,7 @@ function ChatView.new(tab, mode, history, prompt, attachments)
     self._layout = Layout.new(mode, self._history_view, self._prompt_view, attachments)
     self._layouts = { [tab] = self._layout }
     self._zen = Zen.new(self._prompt_view)
+    self._augroup = Window.create_augroup("View")
     self:_set_window_autocmds()
     return self
 end
@@ -54,6 +57,7 @@ function ChatView:_set_window_autocmds()
 
     -- Auto-redirect when entering history from outside in side layout only.
     vim.api.nvim_create_autocmd("WinEnter", {
+        group = self._augroup,
         buffer = hbuf,
         callback = function()
             if self:layout() == "float" then
@@ -81,6 +85,7 @@ function ChatView:_set_window_autocmds()
     -- Restore prompt insert mode and dispatch view-entry reactions only while
     -- this presentation still owns the current window.
     vim.api.nvim_create_autocmd("WinEnter", {
+        group = self._augroup,
         buffer = pbuf,
         callback = function()
             vim.schedule(function()
@@ -259,6 +264,7 @@ function ChatView:hide_all()
     self._layouts = {}
     self._history_views = {}
     self._prompt_views = {}
+    pcall(vim.api.nvim_del_augroup_by_id, self._augroup)
 end
 
 function ChatView:on_resize()

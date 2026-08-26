@@ -3,7 +3,7 @@
 ---@class pi.ChatLayout
 ---@field _mode pi.LayoutMode
 ---@field _tab integer? Tab the side windows live in (captured on show)
----@field _winclosed_autocmd integer WinClosed handler id (for teardown/tests)
+---@field _augroup integer
 ---@field _history pi.ChatHistoryView
 ---@field _prompt pi.ChatPromptView
 ---@field _attachments pi.ChatAttachmentsView
@@ -16,6 +16,7 @@ local Config = require("pi.config")
 local AttachmentsView = require("pi.ui.chat.attachments_view")
 local PromptView = require("pi.ui.chat.prompt_view")
 local Highlights = require("pi.ui.highlights")
+local Window = require("pi.ui.chat.window")
 
 local FLOAT_ZINDEX = 10
 
@@ -36,8 +37,10 @@ function Layout.new(mode, history, prompt, attachments)
     end)
     self._has_attention = false
     self._bash_mode = false
+    self._augroup = Window.create_augroup("Layout")
 
-    self._winclosed_autocmd = vim.api.nvim_create_autocmd("WinClosed", {
+    vim.api.nvim_create_autocmd("WinClosed", {
+        group = self._augroup,
         desc = "pi: re-normalize side column heights after a window closes",
         callback = function(ev)
             self:_on_win_closed(tonumber(ev.file), vim.api.nvim_get_current_tabpage())
@@ -320,7 +323,7 @@ end
 
 function Layout:destroy()
     self:hide()
-    pcall(vim.api.nvim_del_autocmd, self._winclosed_autocmd)
+    pcall(vim.api.nvim_del_augroup_by_id, self._augroup)
 end
 
 ---@return pi.LayoutMode

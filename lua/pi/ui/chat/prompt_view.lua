@@ -8,13 +8,14 @@
 ---@field _zen boolean
 ---@field _resume_insert? "eol"|"bol"|"mid"
 ---@field _statusline pi.StatusLineView
----@field _autocmds integer[]
+---@field _augroup integer
 local PromptView = {}
 PromptView.__index = PromptView
 
 local Config = require("pi.config")
 local Highlights = require("pi.ui.highlights")
 local StatusLineView = require("pi.ui.chat.statusline_view")
+local Window = require("pi.ui.chat.window")
 
 PromptView.HEIGHT = 5
 PromptView.MAX_HEIGHT = 15
@@ -54,16 +55,18 @@ function PromptView.new(prompt, tab)
     self._statusline = StatusLineView.new(prompt:buf(), tab, prompt:statusline(), function()
         return self:_active_win()
     end)
-    self._autocmds = {}
+    self._augroup = Window.create_augroup("PromptView")
 
-    self._autocmds[#self._autocmds + 1] = vim.api.nvim_create_autocmd("BufLeave", {
+    vim.api.nvim_create_autocmd("BufLeave", {
+        group = self._augroup,
         buffer = prompt:buf(),
         callback = function()
             vim.cmd("stopinsert")
         end,
     })
 
-    self._autocmds[#self._autocmds + 1] = vim.api.nvim_create_autocmd("ModeChanged", {
+    vim.api.nvim_create_autocmd("ModeChanged", {
+        group = self._augroup,
         buffer = prompt:buf(),
         callback = function()
             local ev = vim.v.event or {}
@@ -76,7 +79,8 @@ function PromptView.new(prompt, tab)
         end,
     })
 
-    self._autocmds[#self._autocmds + 1] = vim.api.nvim_create_autocmd("WinResized", {
+    vim.api.nvim_create_autocmd("WinResized", {
+        group = self._augroup,
         callback = function()
             local win = self:_active_win()
             if not win then
@@ -168,10 +172,7 @@ end
 function PromptView:destroy()
     self:close()
     self._statusline:destroy()
-    for _, autocmd in ipairs(self._autocmds) do
-        pcall(vim.api.nvim_del_autocmd, autocmd)
-    end
-    self._autocmds = {}
+    pcall(vim.api.nvim_del_augroup_by_id, self._augroup)
 end
 
 ---@return boolean

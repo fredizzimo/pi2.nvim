@@ -4,14 +4,14 @@
 ---@field _prompt pi.ChatPromptView
 ---@field _backdrop_win integer?
 ---@field _win integer?
----@field _winleave_aucmd integer?
----@field _resize_aucmd integer?
+---@field _augroup integer?
 ---@field _bound_keys { lhs: string, modes: string[], saved: table<string, table?> }[]
 local Zen = {}
 Zen.__index = Zen
 
 local Config = require("pi.config")
 local Keys = require("pi.keys")
+local Window = require("pi.ui.chat.window")
 
 --- Z-index: above normal pi floats (10) but below dialogs (default 50).
 local BACKDROP_ZINDEX = 40
@@ -24,8 +24,7 @@ function Zen.new(prompt)
     self._prompt = prompt
     self._backdrop_win = nil
     self._win = nil
-    self._winleave_aucmd = nil
-    self._resize_aucmd = nil
+    self._augroup = nil
     self._bound_keys = {}
     return self
 end
@@ -131,9 +130,12 @@ function Zen:enter()
     self._prompt:use_override_win(self._win)
     self._prompt:set_layout("float")
 
+    self._augroup = Window.create_augroup("Zen")
+
     -- Prevent navigating away: bounce back on WinLeave.
     -- Allow leaving to floating windows (dialogs, completion popups, etc.).
-    self._winleave_aucmd = vim.api.nvim_create_autocmd("WinLeave", {
+    vim.api.nvim_create_autocmd("WinLeave", {
+        group = self._augroup,
         callback = function()
             if not self:is_active() then
                 return
@@ -158,7 +160,8 @@ function Zen:enter()
     })
 
     -- Reposition floats on terminal resize.
-    self._resize_aucmd = vim.api.nvim_create_autocmd("VimResized", {
+    vim.api.nvim_create_autocmd("VimResized", {
+        group = self._augroup,
         callback = function()
             if not self:is_active() then
                 return
@@ -278,13 +281,9 @@ function Zen:exit()
     self:_unbind_keys()
 
     -- Remove autocmds
-    if self._winleave_aucmd then
-        vim.api.nvim_del_autocmd(self._winleave_aucmd)
-        self._winleave_aucmd = nil
-    end
-    if self._resize_aucmd then
-        vim.api.nvim_del_autocmd(self._resize_aucmd)
-        self._resize_aucmd = nil
+    if self._augroup then
+        pcall(vim.api.nvim_del_augroup_by_id, self._augroup)
+        self._augroup = nil
     end
 
     -- Capture cursor position before closing — this is where the user

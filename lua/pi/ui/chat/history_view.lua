@@ -6,7 +6,7 @@
 ---@field _scroll_scheduled boolean
 ---@field _auto_follow boolean whether streaming pins the window to the bottom
 ---@field _pending_cursor integer[]? landing spot of the last programmatic cursor move
----@field _cursor_moved_autocmd integer
+---@field _augroup integer
 local HistoryView = {}
 HistoryView.__index = HistoryView
 
@@ -14,13 +14,11 @@ local Config = require("pi.config")
 local Ft = require("pi.filetypes")
 local Highlights = require("pi.ui.highlights")
 local Render = require("pi.ui.render")
+local Window = require("pi.ui.chat.window")
 
 local DEFAULT_SCROLL_LINES = 15
 local FLOAT_ZINDEX = 10
 local editor_foldcolumn = vim.wo.foldcolumn
-
--- CursorMoved watchers for the auto-follow state, one per history buffer.
-local follow_group = vim.api.nvim_create_augroup("PiHistoryScrollFollow", { clear = false })
 
 ---@param history pi.ChatHistory
 ---@return pi.ChatHistoryView
@@ -31,9 +29,10 @@ function HistoryView.new(history)
     self._scroll_scheduled = false
     self._auto_follow = true
     self._pending_cursor = nil
+    self._augroup = Window.create_augroup("HistoryView")
 
-    self._cursor_moved_autocmd = vim.api.nvim_create_autocmd("CursorMoved", {
-        group = follow_group,
+    vim.api.nvim_create_autocmd("CursorMoved", {
+        group = self._augroup,
         buffer = history:buf(),
         callback = function()
             self:_on_cursor_moved()
@@ -59,7 +58,7 @@ end
 
 function HistoryView:destroy()
     self:close()
-    pcall(vim.api.nvim_del_autocmd, self._cursor_moved_autocmd)
+    pcall(vim.api.nvim_del_augroup_by_id, self._augroup)
 end
 
 ---@return integer?
