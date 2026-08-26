@@ -3,7 +3,9 @@
 -- attaches the session to the current tab before presenting the request.
 
 local Attention = require("pi.attention")
+local Dialog = require("pi.ui.dialog")
 
+local real_confirm
 local real_manager
 local start_tab
 local created_tabs
@@ -95,11 +97,13 @@ describe("global session attention routing", function()
     before_each(function()
         start_tab = vim.api.nvim_get_current_tabpage()
         created_tabs = {}
+        real_confirm = Dialog.confirm
         real_manager = package.loaded["pi.sessions.manager"]
     end)
 
     after_each(function()
         package.loaded["pi.sessions.manager"] = real_manager
+        Dialog.confirm = real_confirm
         vim.api.nvim_set_current_tabpage(start_tab)
         for i = #created_tabs, 1, -1 do
             close_tab(created_tabs[i])
@@ -116,6 +120,28 @@ describe("global session attention routing", function()
         assert.are.equal(1, Attention.count(session_tab))
         assert.are.equal(1, Attention.count(other_tab))
         assert.are.equal(1, Attention.total_count())
+    end)
+
+    it("opens an immediate floating request without leaving zen", function()
+        local session = fake_session(start_tab)
+        local selected = install_manager(session)
+        selected[start_tab] = session
+        local order = {}
+        session.chat.view = function()
+            return {
+                has_prompt_focus = function()
+                    return true
+                end,
+                refresh_prompt_attention = function() end,
+            }
+        end
+        Dialog.confirm = function()
+            order[#order + 1] = "open"
+        end
+
+        assert.is_true(Attention.present(session, { id = "immediate", method = "confirm", title = "Confirm" }))
+
+        assert.are.same({ "open" }, order)
     end)
 
     it("switches to the session's last active tab before opening a request", function()
