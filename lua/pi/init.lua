@@ -172,14 +172,14 @@ end
 ---@return boolean changed
 function M.prompt_history_previous()
     local session = require("pi.sessions.manager").get()
-    return session ~= nil and session.chat:history_prev() or false
+    return session ~= nil and session.chat:prompt():history_prev() or false
 end
 
 --- Recall the next prompt-history entry.
 ---@return boolean changed
 function M.prompt_history_next()
     local session = require("pi.sessions.manager").get()
-    return session ~= nil and session.chat:history_next() or false
+    return session ~= nil and session.chat:prompt():history_next() or false
 end
 
 --- Toggle the expandable history block under the cursor.

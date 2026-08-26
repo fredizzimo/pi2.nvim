@@ -452,7 +452,7 @@ function M._navigate(session, item, mode, instructions)
             local Sessions = require("pi.sessions.manager")
             Sessions.reload_messages(session)
             if item.editor_text then
-                session.chat:_set_prompt_draft(item.editor_text)
+                session.chat:prompt():set_draft(item.editor_text)
             end
         end)
     end)

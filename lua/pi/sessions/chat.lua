@@ -44,7 +44,6 @@ local Prompt = require("pi.sessions.prompt")
 local Attachments = require("pi.ui.chat.attachments")
 local Mentions = require("pi.ui.chat.mentions")
 local Vision = require("pi.vision")
-local PromptHistory = require("pi.prompt_history")
 
 ---@class pi.CompactionQueuedMessage
 ---@field text string
@@ -94,10 +93,6 @@ function Chat.new(tab, mode, agent, session_key)
     self._active_verb = nil
     self._done_verb = nil
     self._last_turn_stop_reason = nil
-    self._prompt_history = nil
-    self._prompt_nav = nil
-    self._cwd = nil
-    self._last_applied_prompt = nil
     self._bash_running = false
     self._bash_req_id = nil
     self._bash_req_counter = 0
@@ -197,13 +192,13 @@ function Chat:_set_keymaps()
     -- cursor (top/bottom line) and the completion menu is closed.
     vim.keymap.set({ "i", "n" }, "<C-p>", function()
         if vim.fn.pumvisible() == 0 then
-            self:history_prev()
+            self._prompt:history_prev()
         end
     end, { buffer = pbuf, desc = "π history: previous" })
 
     vim.keymap.set({ "i", "n" }, "<C-n>", function()
         if vim.fn.pumvisible() == 0 then
-            self:history_next()
+            self._prompt:history_next()
         end
     end, { buffer = pbuf, desc = "π history: next" })
 
@@ -211,49 +206,21 @@ function Chat:_set_keymaps()
         if vim.fn.pumvisible() == 1 or vim.api.nvim_win_get_cursor(0)[1] > 1 then
             return "<Up>"
         end
-        return self:history_prev() and "" or "<Up>"
+        return self._prompt:history_prev() and "" or "<Up>"
     end, { buffer = pbuf, expr = true, desc = "π history: previous (top line)" })
 
     vim.keymap.set("i", "<Down>", function()
         if vim.fn.pumvisible() == 1 then
             return "<Down>"
         end
-        local nav = self:_history_nav()
-        local navigating = nav and nav:navigating() or false
         local last_line = vim.api.nvim_buf_line_count(pbuf)
-        if navigating or vim.api.nvim_win_get_cursor(0)[1] >= last_line then
-            if self:history_next() then
+        if self._prompt:is_navigating_history() or vim.api.nvim_win_get_cursor(0)[1] >= last_line then
+            if self._prompt:history_next() then
                 return ""
             end
         end
         return "<Down>"
     end, { buffer = pbuf, expr = true, desc = "π history: next (bottom line)" })
-
-    -- Leave history-navigation mode when the user edits the prompt by hand, so
-    -- a later <Down> doesn't clobber their typing with a stale entry.
-    --
-    -- We can't use a boolean "applying" flag here: TextChangedI is a *deferred*
-    -- event, so it fires after the schedule that would clear such a flag, and
-    -- the flag would already be false by the time this runs. Instead, compare
-    -- the buffer text against what we last wrote programmatically — equal means
-    -- a recall edit (keep navigation), different means a manual edit (reset).
-    vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
-        buffer = pbuf,
-        callback = function()
-            local buf = self._prompt:buf()
-            if not vim.api.nvim_buf_is_valid(buf) then
-                return
-            end
-            local cur = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
-            if cur == self._last_applied_prompt then
-                return
-            end
-            local nav = self:_history_nav()
-            if nav and nav:navigating() then
-                nav:reset()
-            end
-        end,
-    })
 
     -- Toggle collapsible blocks (system preamble, compaction summaries, tool blocks, thinking blocks)
     vim.keymap.set("n", "<Tab>", function()
@@ -279,6 +246,11 @@ function Chat:_set_keymaps()
             end, { modes = { "n", "i" }, nowait = true, desc = "Toggle π zen mode" })
         end
     end
+end
+
+---@return pi.ChatPrompt
+function Chat:prompt()
+    return self._prompt
 end
 
 ---@return integer
@@ -598,113 +570,10 @@ function Chat:flush_compaction_queue(will_retry)
     end
 end
 
---- Set the workspace cwd this chat's prompt history is scoped to. Called by
---- the session manager right after creation; falls back to the current cwd
---- when never set. Also anchors the prompt's unsent-draft persistence, which
---- is workspace-scoped the same way.
+--- Anchor the prompt's workspace-scoped state after session creation.
 ---@param cwd string
 function Chat:set_cwd(cwd)
-    self._cwd = cwd
     self._prompt:set_workspace(cwd)
-end
-
---- Get the prompt-history store for this chat, honoring config. History is
---- scoped per workspace (the session cwd). Returns nil when history is
---- disabled so callers can no-op.
----@return pi.PromptHistoryStore?
-function Chat:_history_store()
-    local cfg = Config.options.prompt and Config.options.prompt.history
-    if not cfg or cfg.enabled == false then
-        return nil
-    end
-    if not self._prompt_history then
-        local cwd = self._cwd
-        if type(cwd) ~= "string" or cwd == "" then
-            cwd = vim.fn.getcwd()
-        end
-        self._prompt_history = PromptHistory.get_for_workspace(cwd, { max = cfg.max })
-    end
-    return self._prompt_history
-end
-
---- Get this chat's readline navigation cursor (per-chat, so tabs sharing a
---- workspace store don't interfere). Returns nil when history is disabled.
----@return pi.PromptHistoryNav?
-function Chat:_history_nav()
-    local store = self:_history_store()
-    if not store then
-        return nil
-    end
-    if not self._prompt_nav then
-        self._prompt_nav = PromptHistory.Nav.new(store)
-    end
-    return self._prompt_nav
-end
-
---- Current prompt buffer text (untrimmed; used as the draft to stash).
----@return string
-function Chat:_prompt_draft()
-    local buf = self._prompt:buf()
-    if not vim.api.nvim_buf_is_valid(buf) then
-        return ""
-    end
-    return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
-end
-
---- Replace the prompt buffer text (e.g. with a recalled history entry) and move
---- the cursor to the end. Sets `_applying_history` so the manual-edit reset
---- autocmd ignores this programmatic change.
----@param text string
-function Chat:_set_prompt_draft(text)
-    local buf = self._prompt:buf()
-    if not vim.api.nvim_buf_is_valid(buf) then
-        return
-    end
-    -- Record what we are about to write so the TextChangedI reset-autocmd can
-    -- tell this programmatic edit apart from a manual one (see the autocmd).
-    self._last_applied_prompt = text
-    -- Defer the buffer edit: <expr> mappings (e.g. <Up>/<Down>) must not
-    -- modify the buffer while their expression is being evaluated, or Neovim
-    -- silently drops the change. Scheduling is harmless for the plain
-    -- <C-p>/<C-n> mappings too.
-    vim.schedule(function()
-        if not vim.api.nvim_buf_is_valid(buf) then
-            return
-        end
-        local lines = vim.split(text, "\n", { plain = true })
-        vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-        self._view:prompt_view():move_cursor_to_end(lines)
-    end)
-end
-
---- Recall the previous (older) prompt into the prompt buffer.
----@return boolean handled
-function Chat:history_prev()
-    local nav = self:_history_nav()
-    if not nav then
-        return false
-    end
-    local entry = nav:prev(self:_prompt_draft())
-    if entry == nil then
-        return false
-    end
-    self:_set_prompt_draft(entry)
-    return true
-end
-
---- Recall the next (newer) prompt, restoring the draft at the present.
----@return boolean handled
-function Chat:history_next()
-    local nav = self:_history_nav()
-    if not nav then
-        return false
-    end
-    local entry = nav:next()
-    if entry == nil then
-        return false
-    end
-    self:_set_prompt_draft(entry)
-    return true
 end
 
 --- Open the file referenced on the history line under the cursor (in an editor
@@ -746,13 +615,7 @@ function Chat:_send_message(queue_type)
     end
 
     -- Record the raw prompt in readline-style history (before mention expansion).
-    local hist_store = self:_history_store()
-    if hist_store and text ~= "" then
-        hist_store:add(text)
-    end
-    if self._prompt_nav then
-        self._prompt_nav:reset()
-    end
+    self._prompt:record_history(text)
 
     -- Exit zen mode before sending so the user returns to normal chat.
     self._view:exit_zen()
@@ -830,13 +693,7 @@ function Chat:_send_bash(raw_text, command, exclude)
         return
     end
 
-    local hist_store = self:_history_store()
-    if hist_store then
-        hist_store:add(raw_text)
-    end
-    if self._prompt_nav then
-        self._prompt_nav:reset()
-    end
+    self._prompt:record_history(raw_text)
 
     self._view:exit_zen()
 

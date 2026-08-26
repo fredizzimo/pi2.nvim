@@ -7,6 +7,10 @@
 ---@field _tab pi.TabId
 ---@field _bash_mode boolean
 ---@field _on_bash_mode_change fun(is_bash: boolean)?
+---@field _history pi.PromptHistoryStore?
+---@field _history_nav pi.PromptHistoryNav?
+---@field _cwd string?
+---@field _last_applied_text string?
 ---@field _view pi.ChatPromptView
 local Prompt = {}
 Prompt.__index = Prompt
@@ -19,6 +23,7 @@ local Draft = require("pi.draft")
 local Paste = require("pi.paste")
 local StatusLine = require("pi.ui.chat.statusline")
 local PromptView = require("pi.ui.chat.prompt_view")
+local PromptHistory = require("pi.prompt_history")
 
 ---@param tab pi.TabId
 ---@param attachments pi.ChatAttachments
@@ -30,6 +35,10 @@ function Prompt.new(tab, attachments, defer_filetype)
     self._tab = tab
     self._bash_mode = false
     self._on_bash_mode_change = nil
+    self._history = nil
+    self._history_nav = nil
+    self._cwd = nil
+    self._last_applied_text = nil
 
     self._buf = vim.api.nvim_create_buf(false, true)
     vim.bo[self._buf].buftype = "nofile"
@@ -83,6 +92,7 @@ function Prompt.new(tab, attachments, defer_filetype)
         callback = function()
             self:_refresh_bash_mode()
             self:_refresh_view()
+            self:_reset_history_on_manual_edit()
         end,
     })
 
@@ -122,6 +132,47 @@ function Prompt:_refresh_view()
     self._view:refresh()
 end
 
+--- Get this prompt's history store, honoring config and workspace scope.
+---@return pi.PromptHistoryStore?
+function Prompt:_history_store()
+    local cfg = Config.options.prompt and Config.options.prompt.history
+    if not cfg or cfg.enabled == false then
+        return nil
+    end
+    if not self._history then
+        self._history = PromptHistory.get_for_workspace(self._cwd, { max = cfg.max })
+    end
+    return self._history
+end
+
+--- Get this prompt's independent readline navigation cursor.
+---@return pi.PromptHistoryNav?
+function Prompt:_nav()
+    local store = self:_history_store()
+    if not store then
+        return nil
+    end
+    if not self._history_nav then
+        self._history_nav = PromptHistory.Nav.new(store)
+    end
+    return self._history_nav
+end
+
+--- Leave history navigation when buffer text differs from the last recalled entry.
+function Prompt:_reset_history_on_manual_edit()
+    if not self._buf or not vim.api.nvim_buf_is_valid(self._buf) then
+        return
+    end
+    local text = table.concat(vim.api.nvim_buf_get_lines(self._buf, 0, -1, false), "\n")
+    if text == self._last_applied_text then
+        return
+    end
+    local nav = self:_nav()
+    if nav and nav:navigating() then
+        nav:reset()
+    end
+end
+
 ---@return boolean
 function Prompt:is_bash_mode()
     return self._bash_mode
@@ -152,13 +203,85 @@ function Prompt:_refresh_bash_mode()
     end
 end
 
+--- Current prompt buffer text without trimming, used as the draft during history navigation.
 ---@return string
-function Prompt:text()
+function Prompt:draft_text()
     if not self._buf or not vim.api.nvim_buf_is_valid(self._buf) then
         return ""
     end
-    local lines = vim.api.nvim_buf_get_lines(self._buf, 0, -1, false)
-    return vim.fn.trim(table.concat(lines, "\n"))
+    return table.concat(vim.api.nvim_buf_get_lines(self._buf, 0, -1, false), "\n")
+end
+
+---@return string
+function Prompt:text()
+    return vim.fn.trim(self:draft_text())
+end
+
+--- Record submitted text and leave history-navigation mode.
+---@param text string
+function Prompt:record_history(text)
+    local store = self:_history_store()
+    if store and text ~= "" then
+        store:add(text)
+    end
+    if self._history_nav then
+        self._history_nav:reset()
+    end
+end
+
+---@return boolean
+function Prompt:is_navigating_history()
+    local nav = self:_nav()
+    return nav ~= nil and nav:navigating()
+end
+
+--- Replace the prompt with a history or tree-navigation draft. The write is
+--- scheduled because expression mappings cannot modify their buffer directly.
+---@param text string
+function Prompt:set_draft(text)
+    local buf = self._buf
+    if not buf or not vim.api.nvim_buf_is_valid(buf) then
+        return
+    end
+    self._last_applied_text = text
+    vim.schedule(function()
+        if not vim.api.nvim_buf_is_valid(buf) then
+            return
+        end
+        local lines = vim.split(text, "\n", { plain = true })
+        vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+        self._view:move_cursor_to_end(lines)
+    end)
+end
+
+--- Recall the previous (older) prompt into the prompt buffer.
+---@return boolean handled
+function Prompt:history_prev()
+    local nav = self:_nav()
+    if not nav then
+        return false
+    end
+    local entry = nav:prev(self:draft_text())
+    if entry == nil then
+        return false
+    end
+    self:set_draft(entry)
+    return true
+end
+
+--- Recall the next (newer) prompt, restoring the draft at the present.
+---@return boolean handled
+function Prompt:history_next()
+    local nav = self:_nav()
+    if not nav then
+        return false
+    end
+    local entry = nav:next()
+    if entry == nil then
+        return false
+    end
+    self:set_draft(entry)
+    return true
 end
 
 function Prompt:clear_text()
@@ -188,6 +311,7 @@ end
 --- workspace's draft file — never from another project's.
 ---@param cwd string
 function Prompt:set_workspace(cwd)
+    self._cwd = cwd
     Draft.set_workspace(cwd)
     local draft_cfg = Config.options.prompt and Config.options.prompt.draft
     if not draft_cfg or draft_cfg.enabled == false then

@@ -166,11 +166,22 @@ describe("semantic built-in mapping actions", function()
 
     it("are available through stable public Lua functions", function()
         local calls = {}
+        local prompt = setmetatable({}, {
+            __index = function(_, name)
+                return function()
+                    calls[#calls + 1] = name
+                    return true
+                end
+            end,
+        })
         Manager.get = function()
             return {
                 chat = setmetatable({}, {
                     __index = function(_, name)
                         return function()
+                            if name == "prompt" then
+                                return prompt
+                            end
                             calls[#calls + 1] = name
                             return true
                         end
