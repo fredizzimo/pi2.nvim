@@ -82,47 +82,35 @@ function Zen:enter()
     vim.bo[backdrop_buf].buftype = "nofile"
     vim.bo[backdrop_buf].bufhidden = "wipe"
 
-    self._backdrop_win = vim.api.nvim_open_win(backdrop_buf, false, {
-        relative = "editor",
+    self._backdrop_win = Window.open(backdrop_buf, {
+        mode = "float",
+        profile = "backdrop",
+        row = g.top,
+        col = 0,
         width = g.ui_width,
         height = g.height,
-        col = 0,
-        row = g.top,
-        style = "minimal",
         border = "none",
-        zindex = BACKDROP_ZINDEX,
-        focusable = false,
+        config = { zindex = BACKDROP_ZINDEX, focusable = false },
+        window_options = { winhighlight = "NormalFloat:PiZenBackdrop" },
     })
-    vim.wo[self._backdrop_win].winhighlight = "NormalFloat:PiZenBackdrop"
 
-    self._win = vim.api.nvim_open_win(self._prompt:buf(), true, {
-        relative = "editor",
+    self._win = Window.open(self._prompt:buf(), {
+        mode = "float",
+        profile = "text",
+        enter = true,
+        row = g.top,
+        col = g.col,
         width = g.width,
         height = g.height,
-        col = g.col,
-        row = g.top,
-        style = "minimal",
         border = "none",
-        zindex = ZEN_ZINDEX,
+        config = { zindex = ZEN_ZINDEX },
+        window_options = {
+            foldcolumn = "0",
+            conceallevel = 2,
+            winhighlight = "NormalFloat:PiZen",
+            winbar = "%#PiZen#",
+        },
     })
-
-    vim.wo[self._win].wrap = true
-    vim.wo[self._win].linebreak = true
-    vim.wo[self._win].signcolumn = "no"
-    vim.wo[self._win].foldcolumn = "0"
-    vim.wo[self._win].foldenable = false
-    vim.wo[self._win].list = false
-    vim.wo[self._win].conceallevel = 2
-    vim.wo[self._win].winfixbuf = true
-    vim.wo[self._win].winhighlight = "NormalFloat:PiZen"
-    -- Winfix fingerprint options — keep in sync with has_pi_fingerprint() in winfix.lua
-    vim.wo[self._win].concealcursor = "nvic"
-    vim.wo[self._win].number = false
-    vim.wo[self._win].relativenumber = false
-    vim.wo[self._win].cursorline = false
-
-    -- Empty winbar as top padding
-    vim.wo[self._win].winbar = "%#PiZen#"
 
     -- Tell the prompt about the new window so statusline targets it.
     -- Set zen flag first to prevent resize() from shrinking the float.

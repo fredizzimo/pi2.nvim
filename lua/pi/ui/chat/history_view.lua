@@ -17,8 +17,6 @@ local Render = require("pi.ui.render")
 local Window = require("pi.ui.chat.window")
 
 local DEFAULT_SCROLL_LINES = 15
-local FLOAT_ZINDEX = 10
-local editor_foldcolumn = vim.wo.foldcolumn
 
 ---@param history pi.ChatHistory
 ---@return pi.ChatHistoryView
@@ -94,25 +92,18 @@ end
 ---@param winbar boolean
 ---@param title string
 function HistoryView:open_side(width, winbar, title)
-    self._win = vim.api.nvim_open_win(self:buf(), false, {
-        split = Config.resolve_side_layout().position == "left" and "left" or "right",
+    self._win = Window.open(self:buf(), {
+        mode = "side",
+        profile = "text",
+        position = Config.resolve_side_layout().position == "left" and "left" or "right",
         win = -1,
         width = width,
+        window_options = {
+            conceallevel = Render.engine() == "builtin" and 0 or 2,
+            winfixwidth = true,
+        },
     })
     local win = self._win
-    vim.wo[win].wrap = true
-    vim.wo[win].linebreak = true
-    vim.wo[win].signcolumn = "no"
-    vim.wo[win].foldcolumn = editor_foldcolumn
-    vim.wo[win].foldenable = false
-    vim.wo[win].list = false
-    vim.wo[win].conceallevel = Render.engine() == "builtin" and 0 or 2
-    vim.wo[win].winfixbuf = true
-    vim.wo[win].winfixwidth = true
-    vim.wo[win].concealcursor = "nvic"
-    vim.wo[win].number = false
-    vim.wo[win].relativenumber = false
-    vim.wo[win].cursorline = false
     if winbar then
         vim.wo[win].winbar = "%#PiChatHistoryWinbar#%=%#PiChatHistoryWinbarTitle# "
             .. title
@@ -120,31 +111,30 @@ function HistoryView:open_side(width, winbar, title)
     end
 end
 
----@param config vim.api.keyset.win_config
-function HistoryView:open_float(config)
-    self._win = vim.api.nvim_open_win(
-        self:buf(),
-        false,
-        vim.tbl_deep_extend("force", {
-            style = "minimal",
-            zindex = FLOAT_ZINDEX,
-        }, config)
-    )
-    local win = self._win
-    vim.wo[win].wrap = true
-    vim.wo[win].linebreak = true
-    vim.wo[win].signcolumn = "no"
-    vim.wo[win].foldcolumn = editor_foldcolumn
-    vim.wo[win].foldenable = false
-    vim.wo[win].list = false
-    vim.wo[win].conceallevel = Render.engine() == "builtin" and 0 or 2
-    vim.wo[win].winfixbuf = true
-    vim.wo[win].concealcursor = "nvic"
-    vim.wo[win].number = false
-    vim.wo[win].relativenumber = false
-    vim.wo[win].cursorline = false
-    vim.wo[win].winbar = ""
-    vim.wo[win].winhighlight = Highlights.CHAT_HISTORY_WINHIGHLIGHT
+---@param row integer
+---@param col integer
+---@param width integer
+---@param height integer
+---@param border string|string[]
+---@param title string
+---@param config? vim.api.keyset.win_config
+function HistoryView:open_float(row, col, width, height, border, title, config)
+    self._win = Window.open(self:buf(), {
+        mode = "float",
+        profile = "text",
+        row = row,
+        col = col,
+        width = width,
+        height = height,
+        border = border,
+        title = title,
+        config = config,
+        window_options = {
+            conceallevel = Render.engine() == "builtin" and 0 or 2,
+            winbar = "",
+            winhighlight = Highlights.CHAT_HISTORY_WINHIGHLIGHT,
+        },
+    })
 end
 
 function HistoryView:clear_winbar()

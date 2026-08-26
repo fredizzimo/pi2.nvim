@@ -20,8 +20,6 @@ local Window = require("pi.ui.chat.window")
 PromptView.HEIGHT = 5
 PromptView.MAX_HEIGHT = 15
 
-local editor_foldcolumn = vim.wo.foldcolumn
-
 ---@param win integer
 ---@return integer
 local function window_text_rows(win)
@@ -196,49 +194,50 @@ end
 ---@param winbar boolean
 ---@param title string
 function PromptView:open_side(height, winbar, title)
-    self._win = vim.api.nvim_open_win(self:buf(), false, { split = "below", win = 0, height = height })
-    local win = self._win
-    vim.wo[win].wrap = true
-    vim.wo[win].linebreak = true
-    vim.wo[win].signcolumn = "no"
-    vim.wo[win].foldcolumn = editor_foldcolumn
-    vim.wo[win].foldenable = false
-    vim.wo[win].list = false
-    vim.wo[win].conceallevel = 2
-    vim.wo[win].winfixbuf = true
-    vim.wo[win].winfixwidth = true
-    vim.wo[win].winfixheight = true
-    vim.wo[win].virtualedit = "onemore"
-    vim.wo[win].concealcursor = "nvic"
-    vim.wo[win].number = false
-    vim.wo[win].relativenumber = false
-    vim.wo[win].cursorline = false
+    self._win = Window.open(self:buf(), {
+        mode = "side",
+        profile = "text",
+        position = "below",
+        height = height,
+        window_options = {
+            conceallevel = 2,
+            winfixwidth = true,
+            winfixheight = true,
+            virtualedit = "onemore",
+        },
+    })
     if winbar then
         self:set_winbar(title, "PiChatPromptWinbarTitle")
     end
     self:set_layout("side")
 end
 
----@param config vim.api.keyset.win_config
-function PromptView:open_float(config)
-    self._win = vim.api.nvim_open_win(self:buf(), false, config)
-    local win = self._win
-    vim.wo[win].wrap = true
-    vim.wo[win].linebreak = true
-    vim.wo[win].signcolumn = "no"
-    vim.wo[win].foldcolumn = editor_foldcolumn
-    vim.wo[win].foldenable = false
-    vim.wo[win].list = false
-    vim.wo[win].conceallevel = 2
-    vim.wo[win].winfixbuf = true
-    vim.wo[win].winfixheight = true
-    vim.wo[win].virtualedit = "onemore"
-    vim.wo[win].concealcursor = "nvic"
-    vim.wo[win].number = false
-    vim.wo[win].relativenumber = false
-    vim.wo[win].cursorline = false
-    vim.wo[win].winbar = ""
-    vim.wo[win].winhighlight = Highlights.CHAT_PROMPT_WINHIGHLIGHT
+---@param row integer
+---@param col integer
+---@param width integer
+---@param height integer
+---@param border string|string[]
+---@param title string
+---@param config? vim.api.keyset.win_config
+function PromptView:open_float(row, col, width, height, border, title, config)
+    self._win = Window.open(self:buf(), {
+        mode = "float",
+        profile = "text",
+        row = row,
+        col = col,
+        width = width,
+        height = height,
+        border = border,
+        title = title,
+        config = config,
+        window_options = {
+            conceallevel = 2,
+            winfixheight = true,
+            virtualedit = "onemore",
+            winbar = "",
+            winhighlight = Highlights.CHAT_PROMPT_WINHIGHLIGHT,
+        },
+    })
     self:set_layout("float")
 end
 

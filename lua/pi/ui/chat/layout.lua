@@ -18,8 +18,6 @@ local PromptView = require("pi.ui.chat.prompt_view")
 local Highlights = require("pi.ui.highlights")
 local Window = require("pi.ui.chat.window")
 
-local FLOAT_ZINDEX = 10
-
 ---@param mode pi.LayoutMode
 ---@param history pi.ChatHistoryView
 ---@param prompt pi.ChatPromptView
@@ -258,28 +256,16 @@ function Layout:_open_in_float_layout()
     local row = math.floor((vim.o.lines - vim.o.cmdheight - 1 - total_height) / 2)
     local border = float_cfg.border or "rounded"
     local user_win = float_cfg.win or {}
-    self._history:open_float(vim.tbl_deep_extend("force", {
-        relative = "editor",
-        width = width,
-        height = history_height,
-        col = col,
-        row = row,
-        border = border,
-        title = " " .. Config.options.panels.history.title .. " ",
-        title_pos = "center",
-    }, user_win))
-    self._prompt:open_float(vim.tbl_deep_extend("force", {
-        relative = "editor",
-        width = width,
-        height = PromptView.HEIGHT,
-        col = col,
-        row = row + history_height + 2,
-        style = "minimal",
-        border = border,
-        zindex = FLOAT_ZINDEX,
-        title = " " .. Config.options.panels.prompt.title .. " ",
-        title_pos = "center",
-    }, user_win))
+    self._history:open_float(row, col, width, history_height, border, Config.options.panels.history.title, user_win)
+    self._prompt:open_float(
+        row + history_height + 2,
+        col,
+        width,
+        PromptView.HEIGHT,
+        border,
+        Config.options.panels.prompt.title,
+        user_win
+    )
 end
 
 function Layout:on_resize()

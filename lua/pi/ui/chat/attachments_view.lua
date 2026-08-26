@@ -8,12 +8,7 @@ AttachmentsView.__index = AttachmentsView
 local Config = require("pi.config")
 local Ft = require("pi.filetypes")
 local Highlights = require("pi.ui.highlights")
-
---- Low z-index so other floats naturally sit on top.
-local FLOAT_ZINDEX = 10
-
--- Capture editor options to inherit in π windows.
-local editor_foldcolumn = vim.wo.foldcolumn
+local Window = require("pi.ui.chat.window")
 
 ---@param attachments pi.ChatAttachments
 ---@return pi.ChatAttachmentsView
@@ -79,22 +74,18 @@ end
 
 ---@param after_win integer
 function AttachmentsView:open_side(after_win)
-    local prev_win = vim.api.nvim_get_current_win()
-    vim.api.nvim_set_current_win(after_win)
-    vim.cmd("belowright " .. self:count() .. "split")
-    self._win = vim.api.nvim_get_current_win()
-    vim.api.nvim_win_set_buf(self._win, self._attachments:buf())
-    vim.wo[self._win].winfixheight = true
-    vim.wo[self._win].winfixwidth = true
-    vim.wo[self._win].signcolumn = "no"
-    vim.wo[self._win].foldcolumn = editor_foldcolumn
-    vim.wo[self._win].winfixbuf = true
-    vim.wo[self._win].wrap = false
-    vim.wo[self._win].concealcursor = "nvic"
-    vim.wo[self._win].number = false
-    vim.wo[self._win].relativenumber = false
-    vim.wo[self._win].cursorline = false
-    vim.api.nvim_set_current_win(prev_win)
+    self._win = Window.open(self._attachments:buf(), {
+        mode = "side",
+        profile = "attachments",
+        position = "below",
+        win = after_win,
+        height = math.max(self:count(), 1),
+        window_options = {
+            winfixheight = true,
+            winfixwidth = true,
+            signcolumn = "no",
+        },
+    })
 end
 
 ---@param col integer
@@ -106,27 +97,21 @@ function AttachmentsView:open_float(col, row, width, border)
     if max_height < 1 then
         return
     end
-    self._win = vim.api.nvim_open_win(self._attachments:buf(), false, {
-        relative = "editor",
+    self._win = Window.open(self._attachments:buf(), {
+        mode = "float",
+        profile = "attachments",
+        row = row,
+        col = col,
         width = width,
         height = math.min(self:count(), max_height),
-        col = col,
-        row = row,
-        style = "minimal",
         border = border,
-        zindex = FLOAT_ZINDEX,
-        title = " " .. Config.options.panels.attachments.title .. " ",
-        title_pos = "center",
+        title = Config.options.panels.attachments.title,
+        window_options = {
+            winfixheight = true,
+            signcolumn = "yes",
+            winhighlight = Highlights.CHAT_ATTACHMENTS_WINHIGHLIGHT,
+        },
     })
-    vim.wo[self._win].winfixheight = true
-    vim.wo[self._win].signcolumn = "yes"
-    vim.wo[self._win].winfixbuf = true
-    vim.wo[self._win].wrap = false
-    vim.wo[self._win].winhighlight = Highlights.CHAT_ATTACHMENTS_WINHIGHLIGHT
-    vim.wo[self._win].concealcursor = "nvic"
-    vim.wo[self._win].number = false
-    vim.wo[self._win].relativenumber = false
-    vim.wo[self._win].cursorline = false
 end
 
 ---@param row integer
