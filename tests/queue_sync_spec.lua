@@ -21,7 +21,7 @@ describe("history pending queue sync (queue_update)", function()
         local h = History.new(TAB)
         vim.api.nvim_win_set_buf(0, h:buf())
         local view = HistoryView.new(h)
-        view:set_win(0)
+        view:use_current_win()
         view:attach()
         return h
     end

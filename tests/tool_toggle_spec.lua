@@ -116,7 +116,7 @@ describe("tool block expand/collapse round-trip", function()
                 -- Put the buffer in a window so toggle_tool_block can read a cursor.
                 vim.api.nvim_win_set_buf(0, buf)
                 local view = HistoryView.new(h)
-                view:set_win(0)
+                view:use_current_win()
                 view:attach()
 
                 local function cursor_on_header()

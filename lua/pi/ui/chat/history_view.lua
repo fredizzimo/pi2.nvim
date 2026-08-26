@@ -6,12 +6,18 @@
 ---@field _scroll_scheduled boolean
 ---@field _auto_follow boolean whether streaming pins the window to the bottom
 ---@field _pending_cursor integer[]? landing spot of the last programmatic cursor move
+---@field _cursor_moved_autocmd integer
 local HistoryView = {}
 HistoryView.__index = HistoryView
 
+local Config = require("pi.config")
 local Ft = require("pi.filetypes")
+local Highlights = require("pi.ui.highlights")
+local Render = require("pi.ui.render")
 
 local DEFAULT_SCROLL_LINES = 15
+local FLOAT_ZINDEX = 10
+local editor_foldcolumn = vim.wo.foldcolumn
 
 -- CursorMoved watchers for the auto-follow state, one per history buffer.
 local follow_group = vim.api.nvim_create_augroup("PiHistoryScrollFollow", { clear = false })
@@ -26,7 +32,7 @@ function HistoryView.new(history)
     self._auto_follow = true
     self._pending_cursor = nil
 
-    vim.api.nvim_create_autocmd("CursorMoved", {
+    self._cursor_moved_autocmd = vim.api.nvim_create_autocmd("CursorMoved", {
         group = follow_group,
         buffer = history:buf(),
         callback = function()
@@ -51,29 +57,175 @@ function HistoryView:detach()
     self._history:set_view(nil)
 end
 
----@param win integer?
-function HistoryView:set_win(win)
-    self._win = win
-    if not win then
-        -- Window closed: the next open starts pinned to the latest content.
-        self._auto_follow = true
-        self._pending_cursor = nil
-    end
+function HistoryView:destroy()
+    self:close()
+    pcall(vim.api.nvim_del_autocmd, self._cursor_moved_autocmd)
 end
 
 ---@return integer?
-function HistoryView:win()
+function HistoryView:_valid_win()
     if self._win and vim.api.nvim_win_is_valid(self._win) then
         return self._win
     end
     return nil
 end
 
+---@return boolean
+function HistoryView:is_visible()
+    return self:_valid_win() ~= nil
+end
+
+---@param win integer?
+---@return boolean
+function HistoryView:owns_win(win)
+    return win ~= nil and self._win == win
+end
+
+function HistoryView:_reset_window_state()
+    self._auto_follow = true
+    self._pending_cursor = nil
+end
+
+--- Adopt the current window for direct component integration tests.
+function HistoryView:use_current_win()
+    self._win = vim.api.nvim_get_current_win()
+end
+
+---@param width integer
+---@param winbar boolean
+---@param title string
+function HistoryView:open_side(width, winbar, title)
+    self._win = vim.api.nvim_open_win(self:buf(), false, {
+        split = Config.resolve_side_layout().position == "left" and "left" or "right",
+        win = -1,
+        width = width,
+    })
+    local win = self._win
+    vim.wo[win].wrap = true
+    vim.wo[win].linebreak = true
+    vim.wo[win].signcolumn = "no"
+    vim.wo[win].foldcolumn = editor_foldcolumn
+    vim.wo[win].foldenable = false
+    vim.wo[win].list = false
+    vim.wo[win].conceallevel = Render.engine() == "builtin" and 0 or 2
+    vim.wo[win].winfixbuf = true
+    vim.wo[win].winfixwidth = true
+    vim.wo[win].concealcursor = "nvic"
+    vim.wo[win].number = false
+    vim.wo[win].relativenumber = false
+    vim.wo[win].cursorline = false
+    if winbar then
+        vim.wo[win].winbar = "%#PiChatHistoryWinbar#%=%#PiChatHistoryWinbarTitle# "
+            .. title
+            .. " %#PiChatHistoryWinbar#%="
+    end
+end
+
+---@param config vim.api.keyset.win_config
+function HistoryView:open_float(config)
+    self._win = vim.api.nvim_open_win(
+        self:buf(),
+        false,
+        vim.tbl_deep_extend("force", {
+            style = "minimal",
+            zindex = FLOAT_ZINDEX,
+        }, config)
+    )
+    local win = self._win
+    vim.wo[win].wrap = true
+    vim.wo[win].linebreak = true
+    vim.wo[win].signcolumn = "no"
+    vim.wo[win].foldcolumn = editor_foldcolumn
+    vim.wo[win].foldenable = false
+    vim.wo[win].list = false
+    vim.wo[win].conceallevel = Render.engine() == "builtin" and 0 or 2
+    vim.wo[win].winfixbuf = true
+    vim.wo[win].concealcursor = "nvic"
+    vim.wo[win].number = false
+    vim.wo[win].relativenumber = false
+    vim.wo[win].cursorline = false
+    vim.wo[win].winbar = ""
+    vim.wo[win].winhighlight = Highlights.CHAT_HISTORY_WINHIGHLIGHT
+end
+
+function HistoryView:clear_winbar()
+    local win = self:_valid_win()
+    if win then
+        vim.wo[win].winbar = ""
+    end
+end
+
+function HistoryView:close()
+    local win = self:_valid_win()
+    if win then
+        vim.api.nvim_win_close(win, false)
+    end
+    self._win = nil
+    self:_reset_window_state()
+end
+
+function HistoryView:focus()
+    local win = self:_valid_win()
+    if win then
+        vim.api.nvim_set_current_win(win)
+    end
+end
+
+---@param fn fun()
+function HistoryView:with_win(fn)
+    local win = self:_valid_win()
+    if win then
+        vim.api.nvim_win_call(win, fn)
+    end
+end
+
+function HistoryView:maximize_height()
+    local win = self:_valid_win()
+    if win then
+        vim.api.nvim_win_call(win, function()
+            vim.cmd("wincmd _")
+        end)
+    end
+end
+
+---@return integer
+function HistoryView:height()
+    local win = self:_valid_win()
+    return win and vim.api.nvim_win_get_height(win) or 0
+end
+
+---@param height integer
+function HistoryView:set_height(height)
+    local win = self:_valid_win()
+    if win then
+        vim.api.nvim_win_set_height(win, height)
+    end
+end
+
+---@param width integer
+function HistoryView:set_width(width)
+    local win = self:_valid_win()
+    if win then
+        vim.api.nvim_win_set_width(win, width)
+    end
+end
+
+---@param row integer
+---@param col integer
+---@param width integer
+---@param height integer
+function HistoryView:set_float_geometry(row, col, width, height)
+    local win = self:_valid_win()
+    if win then
+        vim.api.nvim_win_set_config(win, { relative = "editor", row = row, col = col, width = width, height = height })
+    end
+end
+
 --- Run a buffer write while preserving the active history cursor. Buffer edits
 --- can drag or clamp the cursor even when the user did not move it.
 ---@param fn fun()
 function HistoryView:with_preserved_cursor(fn)
-    local win = self:win()
+    local win = self:_valid_win()
     local restore ---@type integer[]?
     if win then
         local cursor_ok, pos = pcall(vim.api.nvim_win_get_cursor, win)
@@ -95,10 +247,9 @@ function HistoryView:with_preserved_cursor(fn)
     end
 end
 
---- Whether streaming should pin the history window to the bottom.
 ---@return boolean
 function HistoryView:should_auto_scroll()
-    local win = self:win()
+    local win = self:_valid_win()
     if not win or not self._auto_follow then
         return false
     end
@@ -127,9 +278,8 @@ function HistoryView:maybe_scroll()
     end)
 end
 
---- Scroll to the last line with the cursor at the bottom of the window.
 function HistoryView:scroll_to_bottom()
-    local win = self:win()
+    local win = self:_valid_win()
     if not win then
         return
     end
@@ -145,7 +295,7 @@ function HistoryView:scroll_to_bottom()
 end
 
 function HistoryView:_on_cursor_moved()
-    local win = self:win()
+    local win = self:_valid_win()
     if not win or vim.api.nvim_get_current_win() ~= win then
         return
     end
@@ -161,7 +311,7 @@ end
 ---@param direction "up"|"down"
 ---@param lines? integer lines to scroll (default 15)
 function HistoryView:scroll(direction, lines)
-    local win = self:win()
+    local win = self:_valid_win()
     if not win then
         return
     end
@@ -181,7 +331,7 @@ end
 
 ---@param extmark_id integer?
 function HistoryView:_scroll_to_agent_response(extmark_id)
-    local win = self:win()
+    local win = self:_valid_win()
     if not win or not extmark_id then
         return
     end
@@ -207,13 +357,13 @@ end
 
 ---@return integer history window width, or the detached fallback
 function HistoryView:width()
-    local win = self:win()
+    local win = self:_valid_win()
     return win and vim.api.nvim_win_get_width(win) or 80
 end
 
 ---@return integer history text-area width, or the detached fallback
 function HistoryView:text_width()
-    local win = self:win()
+    local win = self:_valid_win()
     if not win then
         return 80
     end
@@ -227,7 +377,7 @@ end
 ---@param indent_width integer
 ---@return integer available width for collapsed tool content; zero while detached
 function HistoryView:collapse_width(indent_width)
-    local win = self:win()
+    local win = self:_valid_win()
     if not win then
         return 0
     end
@@ -237,7 +387,7 @@ end
 
 ---@return integer? 0-indexed cursor row
 function HistoryView:_cursor_row()
-    local win = self:win()
+    local win = self:_valid_win()
     if not win then
         return nil
     end
@@ -305,10 +455,9 @@ local function extract_path(line)
     return trimmed, nil
 end
 
---- Open the file referenced by the history line under the cursor in an editor window.
 ---@return boolean
 function HistoryView:goto_path_at_cursor()
-    local win = self:win()
+    local win = self:_valid_win()
     if not win then
         return false
     end

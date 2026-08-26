@@ -4,7 +4,6 @@
 ---@field _prompt pi.ChatPromptView
 ---@field _backdrop_win integer?
 ---@field _win integer?
----@field _prev_win integer?
 ---@field _winleave_aucmd integer?
 ---@field _resize_aucmd integer?
 ---@field _bound_keys { lhs: string, modes: string[], saved: table<string, table?> }[]
@@ -25,7 +24,6 @@ function Zen.new(prompt)
     self._prompt = prompt
     self._backdrop_win = nil
     self._win = nil
-    self._prev_win = nil
     self._winleave_aucmd = nil
     self._resize_aucmd = nil
     self._bound_keys = {}
@@ -77,9 +75,6 @@ function Zen:enter()
     if self:is_active() then
         return
     end
-
-    -- Stash the current prompt window so we can restore on exit.
-    self._prev_win = self._prompt:win()
 
     local g = compute_geometry()
 
@@ -133,7 +128,7 @@ function Zen:enter()
     -- Tell the prompt about the new window so statusline targets it.
     -- Set zen flag first to prevent resize() from shrinking the float.
     self._prompt:set_zen(true)
-    self._prompt:set_win(self._win)
+    self._prompt:use_override_win(self._win)
     self._prompt:set_layout("float")
 
     -- Prevent navigating away: bounce back on WinLeave.
@@ -316,20 +311,12 @@ function Zen:exit()
     -- If the original window was closed externally, fall back to
     -- re-showing the prompt via focus (which triggers layout show).
     self._prompt:set_zen(false)
-    local prev_valid = self._prev_win and vim.api.nvim_win_is_valid(self._prev_win)
-    if prev_valid then
-        self._prompt:set_win(self._prev_win)
-        self._prompt:resize()
-        if cursor then
-            pcall(vim.api.nvim_win_set_cursor, self._prev_win, cursor)
-        end
-        self._prompt:focus()
-    else
-        -- Original window gone — clear stale state so prompt can be
-        -- re-attached when the layout is next shown.
-        self._prompt:set_win(nil)
+    self._prompt:clear_override_win()
+    self._prompt:resize()
+    if cursor then
+        self._prompt:set_cursor(cursor)
     end
-    self._prev_win = nil
+    self._prompt:focus()
 end
 
 function Zen:toggle()

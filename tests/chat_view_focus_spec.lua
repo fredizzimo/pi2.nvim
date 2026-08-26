@@ -28,6 +28,15 @@ local function new_editor_win()
     return vim.api.nvim_get_current_win()
 end
 
+local function prompt_win(chat)
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+        if vim.api.nvim_win_get_buf(win) == chat:prompt_buf() then
+            return win
+        end
+    end
+    return nil
+end
+
 ---@param commands string[]
 ---@return fun(command: string)
 local function record_insert_commands(commands)
@@ -95,7 +104,7 @@ describe("chat view focus", function()
             chat:view():show_and_focus()
             vim.wait(100)
 
-            assert.are.equal(chat:view():prompt_win(), vim.api.nvim_get_current_win())
+            assert.are.equal(prompt_win(chat), vim.api.nvim_get_current_win())
             assert.are.same({ "startinsert" }, commands)
         end)
     end
@@ -103,9 +112,9 @@ describe("chat view focus", function()
     it("focusing an already current prompt enters insert mode once", function()
         chat = new_chat("side")
         chat:view():show()
-        local prompt_win = chat:view():prompt_win()
-        assert.is_not_nil(prompt_win)
-        vim.api.nvim_set_current_win(prompt_win)
+        local win = prompt_win(chat)
+        assert.is_not_nil(win)
+        vim.api.nvim_set_current_win(win)
         vim.wait(100)
         local commands = {}
         vim.cmd = record_insert_commands(commands)

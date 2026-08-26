@@ -39,7 +39,7 @@ local function open_history_win(h)
     vim.api.nvim_win_set_buf(win, h:buf())
     vim.wo[win].winfixbuf = true
     local view = HistoryView.new(h)
-    view:set_win(win)
+    view:use_current_win()
     view:attach()
     return win, view
 end

@@ -1,9 +1,7 @@
---- Chat layout — window creation, positioning, and management.
+--- Chat layout — stack creation, positioning, and coordination.
 
 ---@class pi.ChatLayout
 ---@field _mode pi.LayoutMode
----@field _history_win integer?
----@field _prompt_win integer?
 ---@field _tab integer? Tab the side windows live in (captured on show)
 ---@field _winclosed_autocmd integer WinClosed handler id (for teardown/tests)
 ---@field _history pi.ChatHistoryView
@@ -18,58 +16,43 @@ local Config = require("pi.config")
 local AttachmentsView = require("pi.ui.chat.attachments_view")
 local PromptView = require("pi.ui.chat.prompt_view")
 local Highlights = require("pi.ui.highlights")
-local Render = require("pi.ui.render")
 
---- Low z-index so other floats naturally sit on top.
 local FLOAT_ZINDEX = 10
 
--- Capture editor options to inherit in π windows.
-local editor_foldcolumn = vim.wo.foldcolumn
+---@param mode pi.LayoutMode
+---@param history pi.ChatHistoryView
+---@param prompt pi.ChatPromptView
+---@param attachments pi.ChatAttachments
+---@return pi.ChatLayout
+function Layout.new(mode, history, prompt, attachments)
+    local self = setmetatable({}, Layout)
+    self._mode = mode
+    self._tab = nil
+    self._history = history
+    self._prompt = prompt
+    self._attachments = AttachmentsView.new(attachments)
+    self._attachments:set_on_change(function()
+        self:refresh_attachments()
+    end)
+    self._has_attention = false
+    self._bash_mode = false
 
----@param win integer
----@param extra? fun(win: integer)
-local function set_win_opts(win, extra)
-    vim.wo[win].wrap = true
-    vim.wo[win].linebreak = true
-    vim.wo[win].signcolumn = "no"
-    vim.wo[win].foldcolumn = editor_foldcolumn
-    vim.wo[win].foldenable = false
-    vim.wo[win].list = false
-    vim.wo[win].conceallevel = 2
-    vim.wo[win].winfixbuf = true
-    -- These options form the fingerprint used by pi.ui.winfix to detect
-    -- windows inherited from pi. Keep in sync with has_pi_fingerprint().
-    vim.wo[win].concealcursor = "nvic"
-    vim.wo[win].number = false
-    vim.wo[win].relativenumber = false
-    vim.wo[win].cursorline = false
-    if extra then
-        extra(win)
-    end
+    self._winclosed_autocmd = vim.api.nvim_create_autocmd("WinClosed", {
+        desc = "pi: re-normalize side column heights after a window closes",
+        callback = function(ev)
+            self:_on_win_closed(tonumber(ev.file), vim.api.nvim_get_current_tabpage())
+        end,
+    })
+
+    return self
 end
 
----@param win integer
----@param title string
----@param hl_group string
----@param title_hl_group? string
-local function set_winbar(win, title, hl_group, title_hl_group)
-    title_hl_group = title_hl_group or (hl_group .. "Title")
-    vim.wo[win].winbar = "%#" .. hl_group .. "#%=%#" .. title_hl_group .. "# " .. title .. " %#" .. hl_group .. "#%="
-end
-
----@param win integer
-local function clear_winbar(win)
-    vim.wo[win].winbar = ""
-end
-
---- Update prompt title styling to reflect pending attention.
 ---@param has_attention boolean
 function Layout:refresh_prompt_attention(has_attention)
     self._has_attention = has_attention
     self:_refresh_prompt_chrome()
 end
 
---- Update prompt title styling to reflect bash mode (prompt starts with "!").
 ---@param is_bash boolean
 function Layout:set_bash_mode(is_bash)
     if self._bash_mode == is_bash then
@@ -84,17 +67,12 @@ function Layout:bash_mode()
     return self._bash_mode
 end
 
---- Re-apply the prompt window title text and colors from the current
---- bash-mode / attention state. Bash mode wins over attention styling.
 function Layout:_refresh_prompt_chrome()
-    local pwin = self:prompt_win()
-    if not pwin then
+    if not self._prompt:is_visible() then
         return
     end
-
     local prompt_cfg = Config.options.panels.prompt
     local title = (self._bash_mode and (prompt_cfg.bash_title or "bash")) or prompt_cfg.title
-
     if self._mode == "float" then
         local winhighlight = Highlights.CHAT_PROMPT_WINHIGHLIGHT
         if self._bash_mode then
@@ -102,190 +80,86 @@ function Layout:_refresh_prompt_chrome()
         elseif self._has_attention then
             winhighlight = Highlights.CHAT_PROMPT_ATTENTION_WINHIGHLIGHT
         end
-        vim.wo[pwin].winhighlight = winhighlight
-        pcall(vim.api.nvim_win_set_config, pwin, { title = " " .. title .. " ", title_pos = "center" })
+        self._prompt:set_chrome(winhighlight, " " .. title .. " ")
         return
     end
-
-    local side_cfg = Config.resolve_side_layout()
-    if side_cfg.panels.prompt.winbar then
+    if Config.resolve_side_layout().panels.prompt.winbar then
         local title_hl = "PiChatPromptWinbarTitle"
         if self._bash_mode then
             title_hl = "PiChatPromptWinbarBashTitle"
         elseif self._has_attention then
             title_hl = "PiChatPromptWinbarAttentionTitle"
         end
-        set_winbar(pwin, title, "PiChatPromptWinbar", title_hl)
+        self._prompt:set_winbar(title, title_hl)
     end
 end
 
----@param mode pi.LayoutMode
----@param history pi.ChatHistoryView
----@param prompt pi.ChatPromptView
----@param attachments pi.ChatAttachments
----@return pi.ChatLayout
-function Layout.new(mode, history, prompt, attachments)
-    local self = setmetatable({}, Layout)
-    self._mode = mode
-    self._history_win = nil
-    self._prompt_win = nil
-    self._tab = nil
-    self._history = history
-    self._prompt = prompt
-    self._attachments = AttachmentsView.new(attachments)
-    self._attachments:set_on_change(function()
-        self:refresh_attachments()
-    end)
-    self._has_attention = false
-    self._bash_mode = false
-
-    -- After any window closes in this layout's tab, re-normalize the side
-    -- column heights (issue #31): closing a full-width window (e.g.
-    -- toggleterm's horizontal terminal, `botright split`) re-distributes the
-    -- freed height to the bottom window of each column frame, ignoring
-    -- 'winfixheight', so the prompt balloons and history stays compressed
-    -- until the next text change. WinClosed fires only when the window count
-    -- decreases — never on manual <C-w>+/drag — so user-adjusted heights are
-    -- preserved. The callback self-guards (tab, mode, π's own windows).
-    self._winclosed_autocmd = vim.api.nvim_create_autocmd("WinClosed", {
-        desc = "pi: re-normalize side column heights after a window closes",
-        callback = function(ev)
-            -- WinClosed's event table carries the closed window id only as
-            -- <afile> (a string), unlike WinNew/WinEnter which set ev.win.
-            -- The current tab at event time is the tab the window lived in.
-            self:_on_win_closed(tonumber(ev.file), vim.api.nvim_get_current_tabpage())
-        end,
-    })
-
-    return self
-end
-
---- Handle WinClosed: re-normalize the side column heights after an external
---- window in the layout's tab closes.
----@param closed_win integer? closed window id (nil when the event table is odd)
----@param closed_tab integer tab the closed window lived in
+---@param closed_win integer?
+---@param closed_tab integer
 function Layout:_on_win_closed(closed_win, closed_tab)
-    -- The event-time tab is authoritative: the closed window lived there, and
-    -- by the time the deferred normalize runs the current tab may have moved.
     if self._tab and closed_tab ~= self._tab then
-        return -- a window closed in another tab; this layout's column is untouched
-    end
-    if self._mode ~= "side" then
-        return -- floats are independent of the frame tree
-    end
-    -- π's own windows close through hide()/set_mode() (nvim_win_close keeps
-    -- the ids in _*_win until the fields are cleared afterwards), and a user
-    -- closing a π window externally leaves a broken layout normalize must not
-    -- fight. Both cases match the raw fields here; a nil closed_win (unexpected
-    -- event table) also lands in this branch and is a safe early return.
-    if closed_win == self._history_win or closed_win == self._prompt_win or self._attachments:owns_win(closed_win) then
         return
     end
-    -- Defer: WinClosed fires before the closed window's height is handed back
-    -- to the frame tree, so an immediate normalize would be overwritten by
-    -- the redistribution (issue #31). Run once the event loop settles.
+    if self._mode ~= "side" then
+        return
+    end
+    if
+        self._history:owns_win(closed_win)
+        or self._prompt:owns_win(closed_win)
+        or self._attachments:owns_win(closed_win)
+    then
+        return
+    end
     vim.schedule(function()
-        if self._tab ~= closed_tab then
-            return -- the layout moved tabs while the callback was pending
-        end
-        if self._mode ~= "side" then
+        if self._tab ~= closed_tab or self._mode ~= "side" or not self:is_visible() then
             return
-        end
-        if not self:history_win() or not self:prompt_win() then
-            return -- layout hidden or torn down before the deferred normalize ran
         end
         self:_normalize_side_heights()
     end)
 end
 
---- Re-normalize the side column heights: let history take the full column
---- height, then pin the prompt (and attachments) back to their content
---- heights. Mirrors the height-fixing tail of refresh_attachments;
---- idempotent when the column is already correct.
 function Layout:_normalize_side_heights()
-    local hwin = self:history_win()
-    local pwin = self:prompt_win()
-    if not hwin or not pwin then
+    if not self._history:is_visible() or not self._prompt:is_visible() then
         return
     end
-    -- Capture the attachments height before wincmd _ shrinks it.
     local target_attachments_height = self._attachments:height()
-    vim.api.nvim_win_call(hwin, function()
-        vim.cmd("wincmd _")
-    end)
-    vim.api.nvim_win_set_height(pwin, self._prompt:content_height())
+    self._history:maximize_height()
+    self._prompt:set_height(self._prompt:content_height())
     self._attachments:set_height(target_attachments_height)
 end
 
-function Layout:_close_history_win()
-    local hwin = self:history_win()
-    if hwin then
-        vim.api.nvim_win_close(hwin, false)
-    end
-    self._history_win = nil
-    self._history:set_win(nil)
-end
-
-function Layout:_close_prompt_win()
-    local pwin = self:prompt_win()
-    if pwin then
-        vim.api.nvim_win_close(pwin, false)
-    end
-    self._prompt_win = nil
-    self._prompt:set_win(nil)
-end
-
---- Reposition (and optionally resize) the float window stack.
---- When target_width / target_height are given, windows are resized to match
---- the new dimensions (used on VimResized). Without them, the current window
---- sizes are preserved and only positions are recalculated (used when the
---- attachment count changes).
 ---@param target_width? integer
 ---@param target_height? integer
----@param float_cfg? pi.FloatLayout Pre-resolved config; resolved internally if omitted.
+---@param float_cfg? pi.FloatLayout
 function Layout:_reposition_float_stack(target_width, target_height, float_cfg)
-    if not self._history_win or not vim.api.nvim_win_is_valid(self._history_win) then
+    if not self:is_visible() then
         return
     end
-    if not self._prompt_win or not vim.api.nvim_win_is_valid(self._prompt_win) then
-        return
-    end
-
     float_cfg = float_cfg or Config.resolve_float_layout()
     local ui_width = vim.o.columns
     local ui_height = vim.o.lines - vim.o.cmdheight - 1
     local border = float_cfg.border or "rounded"
-
-    local width = target_width or vim.api.nvim_win_get_width(self._history_win)
-    local prompt_height = vim.api.nvim_win_get_height(self._prompt_win)
+    local width = target_width or self._history:width()
+    local prompt_height = self._prompt:height()
     local attach_count = self._attachments:count()
-
-    local history_height
+    local history_height = self._history:height()
     if target_height then
-        -- Derive history height from the target total height.
         history_height = target_height - prompt_height - 1
         if attach_count > 0 then
             history_height = history_height - attach_count - 2
         end
         history_height = math.max(3, history_height)
-    else
-        history_height = vim.api.nvim_win_get_height(self._history_win)
     end
 
-    -- border takes 2 lines per window (top + bottom)
     local total = history_height + 2 + prompt_height + 2
     if attach_count > 0 then
         total = total + attach_count + 2
     end
-
-    -- Shrink history if stack doesn't fit
     local overhead = total - history_height
     if total > ui_height then
         history_height = math.max(3, ui_height - overhead)
         total = history_height + overhead
     end
-
-    -- If it still doesn't fit, skip attachments
     if total > ui_height and attach_count > 0 then
         total = total - attach_count - 2
         attach_count = 0
@@ -294,23 +168,9 @@ function Layout:_reposition_float_stack(target_width, target_height, float_cfg)
 
     local col = math.floor((ui_width - width) / 2)
     local row = math.max(0, math.floor((ui_height - total) / 2))
-
-    vim.api.nvim_win_set_config(self._history_win, {
-        relative = "editor",
-        row = row,
-        col = col,
-        height = history_height,
-        width = width,
-    })
-
+    self._history:set_float_geometry(row, col, width, history_height)
     local prompt_row = row + history_height + 2
-    vim.api.nvim_win_set_config(self._prompt_win, {
-        relative = "editor",
-        row = prompt_row,
-        col = col,
-        width = width,
-    })
-
+    self._prompt:set_float_geometry(prompt_row, col, width)
     if attach_count > 0 then
         local attach_row = prompt_row + prompt_height + 2
         if self._attachments:is_visible() then
@@ -322,23 +182,19 @@ function Layout:_reposition_float_stack(target_width, target_height, float_cfg)
 end
 
 function Layout:refresh_attachments()
-    if not self._prompt_win or not vim.api.nvim_win_is_valid(self._prompt_win) then
+    if not self._prompt:is_visible() then
         return
     end
     local is_float = self._mode == "float"
-
     if self._attachments:count() == 0 then
         local was_visible = self._attachments:is_visible()
         self._attachments:close()
-        vim.api.nvim_set_current_win(self._prompt_win)
+        self._prompt:make_current()
         if was_visible then
             if is_float then
                 self:_reposition_float_stack()
             else
-                vim.api.nvim_win_call(self._history_win, function()
-                    vim.cmd("wincmd _")
-                end)
-                vim.api.nvim_win_set_height(self._prompt_win, self._prompt:content_height())
+                self:_normalize_side_heights()
             end
         end
         return
@@ -348,23 +204,16 @@ function Layout:refresh_attachments()
         self:_reposition_float_stack()
     else
         if not self._attachments:is_visible() then
-            self._attachments:open_side(self._prompt_win)
+            self._prompt:with_panel_win(function()
+                self._attachments:open_side(vim.api.nvim_get_current_win())
+            end)
         end
         self._attachments:refresh_side_chrome()
         self._attachments:resize_side()
-        -- Maximize history, then re-fix prompt and attachments heights.
-        -- Capture attachment height before wincmd _ steals its space.
-        local target_attachments_height = self._attachments:height()
-        vim.api.nvim_win_call(self._history_win, function()
-            vim.cmd("wincmd _")
-        end)
-        vim.api.nvim_win_set_height(self._prompt_win, self._prompt:content_height())
-        self._attachments:set_height(target_attachments_height)
+        self:_normalize_side_heights()
     end
 end
 
---- Resolve a dimension (width or height) from a config value.
---- Values < 1 are treated as fractions of the available space.
 ---@param value number
 ---@param available integer
 ---@return integer
@@ -375,64 +224,27 @@ local function resolve_dimension(value, available)
     return math.floor(value)
 end
 
---- Resolve side panel width in columns from config.
 ---@return integer
 local function resolve_side_width()
-    local side_cfg = Config.resolve_side_layout()
-    return resolve_dimension(side_cfg.width, vim.o.columns)
+    return resolve_dimension(Config.resolve_side_layout().width, vim.o.columns)
 end
 
---- Resolve float dimensions in pixels from config.
----@param float_cfg? pi.FloatLayout Pre-resolved config; resolved internally if omitted.
+---@param float_cfg? pi.FloatLayout
 ---@return integer width, integer total_height
 local function resolve_float_size(float_cfg)
     float_cfg = float_cfg or Config.resolve_float_layout()
-    local width = resolve_dimension(float_cfg.width, vim.o.columns)
-    local total_height = resolve_dimension(float_cfg.height, vim.o.lines - vim.o.cmdheight - 1)
-    return width, total_height
+    return resolve_dimension(float_cfg.width, vim.o.columns),
+        resolve_dimension(float_cfg.height, vim.o.lines - vim.o.cmdheight - 1)
 end
 
 function Layout:_open_in_side_layout()
     local side_cfg = Config.resolve_side_layout()
     local panels = side_cfg.panels
-    local w = resolve_side_width()
-    local split = side_cfg.position == "left" and "left" or "right"
-    self._history_win = vim.api.nvim_open_win(self._history:buf(), false, {
-        split = split,
-        win = -1,
-        width = w,
-    })
-    set_win_opts(self._history_win, function(win)
-        vim.wo[win].winfixwidth = true
-        -- Builtin engine: conceallevel=0 because treesitter markdown can't
-        -- conceal brackets/bold in tool output.  render-markdown engine needs
-        -- conceallevel=2 (set by set_win_opts) to hide syntax markers.
-        if Render.engine() == "builtin" then
-            vim.wo[win].conceallevel = 0
-        end
+    self._history:open_side(resolve_side_width(), panels.history.winbar, Config.options.panels.history.title)
+    self._history:with_win(function()
+        local prompt_h = PromptView.HEIGHT + (panels.prompt.winbar and 1 or 0)
+        self._prompt:open_side(prompt_h, panels.prompt.winbar, Config.options.panels.prompt.title)
     end)
-    if panels.history.winbar then
-        set_winbar(self._history_win, Config.options.panels.history.title, "PiChatHistoryWinbar")
-    end
-    self._history:set_win(self._history_win)
-
-    local prompt_winbar = panels.prompt.winbar
-    local prompt_h = PromptView.HEIGHT + (prompt_winbar and 1 or 0)
-    self._prompt_win = vim.api.nvim_open_win(self._prompt:buf(), false, {
-        split = "below",
-        win = self._history_win,
-        height = prompt_h,
-    })
-    set_win_opts(self._prompt_win, function(win)
-        vim.wo[win].winfixwidth = true
-        vim.wo[win].winfixheight = true
-        vim.wo[win].virtualedit = "onemore"
-    end)
-    if prompt_winbar then
-        set_winbar(self._prompt_win, Config.options.panels.prompt.title, "PiChatPromptWinbar")
-    end
-    self._prompt:set_layout("side")
-    self._prompt:set_win(self._prompt_win)
 end
 
 function Layout:_open_in_float_layout()
@@ -443,78 +255,46 @@ function Layout:_open_in_float_layout()
     local row = math.floor((vim.o.lines - vim.o.cmdheight - 1 - total_height) / 2)
     local border = float_cfg.border or "rounded"
     local user_win = float_cfg.win or {}
-
-    self._history_win = vim.api.nvim_open_win(
-        self._history:buf(),
-        false,
-        vim.tbl_deep_extend("force", {
-            relative = "editor",
-            width = width,
-            height = history_height,
-            col = col,
-            row = row,
-            style = "minimal",
-            border = border,
-            zindex = FLOAT_ZINDEX,
-            title = " " .. Config.options.panels.history.title .. " ",
-            title_pos = "center",
-        }, user_win)
-    )
-    set_win_opts(self._history_win)
-    vim.wo[self._history_win].winbar = ""
-    vim.wo[self._history_win].winhighlight = Highlights.CHAT_HISTORY_WINHIGHLIGHT
-    if Render.engine() == "builtin" then
-        vim.wo[self._history_win].conceallevel = 0
-    end
-    self._history:set_win(self._history_win)
-
-    self._prompt_win = vim.api.nvim_open_win(
-        self._prompt:buf(),
-        false,
-        vim.tbl_deep_extend("force", {
-            relative = "editor",
-            width = width,
-            height = PromptView.HEIGHT,
-            col = col,
-            row = row + history_height + 2,
-            style = "minimal",
-            border = border,
-            zindex = FLOAT_ZINDEX,
-            title = " " .. Config.options.panels.prompt.title .. " ",
-            title_pos = "center",
-        }, user_win)
-    )
-    set_win_opts(self._prompt_win, function(win)
-        vim.wo[win].winfixheight = true
-        vim.wo[win].virtualedit = "onemore"
-    end)
-    vim.wo[self._prompt_win].winbar = ""
-    vim.wo[self._prompt_win].winhighlight = Highlights.CHAT_PROMPT_WINHIGHLIGHT
-    self._prompt:set_layout("float")
-    self._prompt:set_win(self._prompt_win)
+    self._history:open_float(vim.tbl_deep_extend("force", {
+        relative = "editor",
+        width = width,
+        height = history_height,
+        col = col,
+        row = row,
+        border = border,
+        title = " " .. Config.options.panels.history.title .. " ",
+        title_pos = "center",
+    }, user_win))
+    self._prompt:open_float(vim.tbl_deep_extend("force", {
+        relative = "editor",
+        width = width,
+        height = PromptView.HEIGHT,
+        col = col,
+        row = row + history_height + 2,
+        style = "minimal",
+        border = border,
+        zindex = FLOAT_ZINDEX,
+        title = " " .. Config.options.panels.prompt.title .. " ",
+        title_pos = "center",
+    }, user_win))
 end
 
---- Handle editor resize. Re-evaluates layout config (which may be a function)
---- and updates window geometry in the current mode.
 function Layout:on_resize()
     if not self:is_visible() then
         return
     end
-
     if self._mode == "float" then
         local float_cfg = Config.resolve_float_layout()
         local width, total_height = resolve_float_size(float_cfg)
         self:_reposition_float_stack(width, total_height, float_cfg)
     else
-        if self._history_win and vim.api.nvim_win_is_valid(self._history_win) then
-            vim.api.nvim_win_set_width(self._history_win, resolve_side_width())
-        end
+        self._history:set_width(resolve_side_width())
     end
 end
 
----@return boolean opened true if a fresh open occurred
+---@return boolean opened
 function Layout:show()
-    if self._history_win and vim.api.nvim_win_is_valid(self._history_win) then
+    if self:is_visible() then
         return false
     end
     self._tab = vim.api.nvim_get_current_tabpage()
@@ -523,8 +303,6 @@ function Layout:show()
     else
         self:_open_in_side_layout()
     end
-    -- auto_open lives here (not in Chat:show) so every path that makes the
-    -- chat visible — including set_layout/set_mode — opens the list too.
     if Config.options.sessions_list.auto_open then
         require("pi.ui.sessions").open()
     end
@@ -532,21 +310,17 @@ function Layout:show()
 end
 
 function Layout:hide()
-    -- Clear winbars before closing to prevent window-buffer-local
-    -- winbar state from leaking into the next layout's windows.
     self._attachments:clear_winbar()
-    local pwin = self:prompt_win()
-    if pwin then
-        clear_winbar(pwin)
-    end
-    local hwin = self:history_win()
-    if hwin then
-        clear_winbar(hwin)
-    end
-
+    self._prompt:clear_winbar()
+    self._history:clear_winbar()
     self._attachments:close()
-    self:_close_prompt_win()
-    self:_close_history_win()
+    self._prompt:close()
+    self._history:close()
+end
+
+function Layout:destroy()
+    self:hide()
+    pcall(vim.api.nvim_del_autocmd, self._winclosed_autocmd)
 end
 
 ---@return pi.LayoutMode
@@ -556,13 +330,7 @@ end
 
 ---@param mode pi.LayoutMode
 function Layout:set_mode(mode)
-    -- Save prompt cursor before tearing down windows.
-    local prompt_cursor
-    local pwin = self:prompt_win()
-    if pwin then
-        prompt_cursor = vim.api.nvim_win_get_cursor(pwin)
-    end
-
+    local prompt_cursor = self._prompt:cursor()
     self:hide()
     self._mode = mode
     self:show()
@@ -570,15 +338,8 @@ function Layout:set_mode(mode)
     if self._attachments:count() > 0 then
         self:refresh_attachments()
     end
-
-    -- Restore prompt cursor in the new window.
     if prompt_cursor then
-        pwin = self:prompt_win()
-        if pwin then
-            local line_count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(pwin))
-            prompt_cursor[1] = math.min(prompt_cursor[1], line_count)
-            vim.api.nvim_win_set_cursor(pwin, prompt_cursor)
-        end
+        self._prompt:set_cursor(prompt_cursor)
     end
 end
 
@@ -588,23 +349,7 @@ end
 
 ---@return boolean
 function Layout:is_visible()
-    return self._history_win ~= nil and vim.api.nvim_win_is_valid(self._history_win)
-end
-
----@return integer?
-function Layout:history_win()
-    if self._history_win and vim.api.nvim_win_is_valid(self._history_win) then
-        return self._history_win
-    end
-    return nil
-end
-
----@return integer?
-function Layout:prompt_win()
-    if self._prompt_win and vim.api.nvim_win_is_valid(self._prompt_win) then
-        return self._prompt_win
-    end
-    return nil
+    return self._history:is_visible() and self._prompt:is_visible()
 end
 
 ---@return pi.ChatAttachmentsView

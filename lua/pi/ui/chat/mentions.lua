@@ -128,33 +128,9 @@ function M.send(loc, opts)
     end
 
     vim.schedule(function()
-        local buf = session.chat:prompt_buf()
-        local win = session.chat:view():prompt_win()
-
-        local row, col
-        if win and vim.api.nvim_win_is_valid(win) then
-            row, col = unpack(vim.api.nvim_win_get_cursor(win))
-        else
-            row = vim.api.nvim_buf_line_count(buf)
-            local last_line = vim.api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ""
-            col = #last_line
-        end
-
-        local line = vim.api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ""
-        -- col is 0-indexed byte offset; insert at cursor position
-        local before = col > 0 and line:sub(col, col) or ""
-        local after = col < #line and line:sub(col + 1, col + 1) or ""
-
-        local prefix = (before ~= "" and before ~= " ") and " " or ""
-        local suffix = (after ~= " ") and " " or ""
-        local insert = prefix .. mention .. suffix
-
-        vim.api.nvim_buf_set_text(buf, row - 1, col, row - 1, col, { insert })
-        if win and vim.api.nvim_win_is_valid(win) then
-            vim.api.nvim_win_set_cursor(win, { row, col + #insert })
-        end
-
-        Decorators.update(buf)
+        local prompt_view = session.chat:view():prompt_view()
+        prompt_view:insert_at_cursor(mention)
+        Decorators.update(session.chat:prompt_buf())
     end)
 end
 

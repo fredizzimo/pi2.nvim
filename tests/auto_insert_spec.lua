@@ -28,6 +28,15 @@ local function show_chat(chat)
     vim.wait(100)
 end
 
+local function panel_win(buf)
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+        if vim.api.nvim_win_get_buf(win) == buf then
+            return win
+        end
+    end
+    return nil
+end
+
 ---@param commands string[]
 ---@return fun(command: string)
 local function record_insert_commands(commands)
@@ -78,7 +87,7 @@ describe("automatic prompt insert mode", function()
         chat = new_chat()
         local editor_win = vim.api.nvim_get_current_win()
         show_chat(chat)
-        local prompt_win = assert(chat:view():prompt_win())
+        local prompt_win = assert(panel_win(chat:prompt_buf()))
         vim.api.nvim_set_current_win(editor_win)
         chat:view():prompt_view():set_resume_insert("eol")
         vim.api.nvim_get_mode = function()
@@ -112,7 +121,7 @@ describe("automatic prompt insert mode", function()
                 chat = new_chat()
                 local editor_win = vim.api.nvim_get_current_win()
                 show_chat(chat)
-                local prompt_win = assert(chat:view():prompt_win())
+                local prompt_win = assert(panel_win(chat:prompt_buf()))
                 vim.api.nvim_set_current_win(editor_win)
                 chat:view():prompt_view():set_resume_insert("eol")
                 vim.cmd = record_insert_commands(commands)
@@ -127,7 +136,7 @@ describe("automatic prompt insert mode", function()
                 chat = new_chat()
                 local editor_win = vim.api.nvim_get_current_win()
                 show_chat(chat)
-                local history_win = assert(chat:view():history_win())
+                local history_win = assert(panel_win(chat._history:buf()))
                 vim.api.nvim_set_current_win(editor_win)
                 vim.cmd = record_insert_commands(commands)
 

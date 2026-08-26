@@ -7,8 +7,10 @@
 ---@field _layout_mode pi.LayoutMode
 ---@field _history pi.ChatHistory
 ---@field _history_view pi.ChatHistoryView
+---@field _history_views table<pi.TabId, pi.ChatHistoryView>
 ---@field _prompt pi.ChatPrompt
 ---@field _prompt_view pi.ChatPromptView
+---@field _prompt_views table<pi.TabId, pi.ChatPromptView>
 ---@field _attachments pi.ChatAttachments
 ---@field _zen pi.Zen
 local ChatView = {}
@@ -32,8 +34,10 @@ function ChatView.new(tab, mode, history, prompt, attachments)
     self._layout_mode = mode
     self._history = history
     self._history_view = HistoryView.new(history)
+    self._history_views = { [tab] = self._history_view }
     self._prompt = prompt
     self._prompt_view = PromptView.new(prompt, tab)
+    self._prompt_views = { [tab] = self._prompt_view }
     self._history_view:attach()
     self._prompt_view:attach()
     self._attachments = attachments
@@ -56,22 +60,19 @@ function ChatView:_set_window_autocmds()
                 return
             end
 
-            local pwin = self:prompt_win()
             local prev = vim.fn.win_getid(vim.fn.winnr("#"))
-            if prev == pwin then
+            if self._prompt_view:owns_win(prev) then
                 return
             end
 
             local entered_win = vim.api.nvim_get_current_win()
             vim.schedule(function()
-                if self:layout() == "float" then
-                    return
-                end
-                if vim.api.nvim_get_current_win() ~= entered_win then
-                    return
-                end
-                if pwin and vim.api.nvim_win_is_valid(pwin) then
-                    vim.api.nvim_set_current_win(pwin)
+                if
+                    self:layout() ~= "float"
+                    and vim.api.nvim_get_current_win() == entered_win
+                    and self._history_view:owns_win(entered_win)
+                then
+                    self._prompt_view:focus()
                 end
             end)
         end,
@@ -144,7 +145,11 @@ end
 function ChatView:_layout_for(tab)
     local layout = self._layouts[tab]
     if not layout then
-        layout = Layout.new(self._layout_mode, self._history_view, self._prompt_view, self._attachments)
+        local history_view = HistoryView.new(self._history)
+        local prompt_view = PromptView.new(self._prompt, tab)
+        self._history_views[tab] = history_view
+        self._prompt_views[tab] = prompt_view
+        layout = Layout.new(self._layout_mode, history_view, prompt_view, self._attachments)
         self._layouts[tab] = layout
     end
     return layout
@@ -152,13 +157,17 @@ end
 
 ---@param tab pi.TabId
 function ChatView:select(tab)
+    if self._zen:is_active() then
+        self._zen:exit()
+    end
     self._tab = tab
     self._layout = self:_layout_for(tab)
+    self._history_view = self._history_views[tab]
+    self._prompt_view = self._prompt_views[tab]
     self._history_view:attach()
-    self._history_view:set_win(self._layout:history_win())
     self._prompt_view:set_tab(tab)
-    self._prompt_view:set_win(self._layout:prompt_win())
     self._prompt_view:attach()
+    self._zen = Zen.new(self._prompt_view)
 end
 
 ---@param tab pi.TabId
@@ -167,8 +176,12 @@ function ChatView:detach(tab)
     if not layout then
         return
     end
-    layout:hide()
+    layout:destroy()
+    self._history_views[tab]:destroy()
+    self._prompt_views[tab]:destroy()
     self._layouts[tab] = nil
+    self._history_views[tab] = nil
+    self._prompt_views[tab] = nil
     if self._tab == tab then
         local attached_tab = next(self._layouts)
         if attached_tab then
@@ -236,11 +249,16 @@ function ChatView:hide_all()
     if self._zen:is_active() then
         self._zen:exit()
     end
-    for _, layout in pairs(self._layouts) do
-        layout:hide()
-    end
     self._history_view:detach()
     self._prompt_view:detach()
+    for tab, layout in pairs(self._layouts) do
+        layout:destroy()
+        self._history_views[tab]:destroy()
+        self._prompt_views[tab]:destroy()
+    end
+    self._layouts = {}
+    self._history_views = {}
+    self._prompt_views = {}
 end
 
 function ChatView:on_resize()
@@ -256,10 +274,9 @@ function ChatView:toggle_layout(cb)
 
     -- Preserve the insertion point across the window rebuild. InsertLeave
     -- shifts a normal-mode cursor left except at column zero.
-    local pwin = self:prompt_win()
-    if pwin then
-        local cur = vim.api.nvim_win_get_cursor(pwin)
-        local line = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(pwin), cur[1] - 1, cur[1], false)[1] or ""
+    local cur = self._prompt_view:cursor()
+    if cur then
+        local line = vim.api.nvim_buf_get_lines(self._prompt:buf(), cur[1] - 1, cur[1], false)[1] or ""
         local last_col = math.max(0, #line - 1)
         if cur[2] >= last_col then
             self._prompt_view:set_resume_insert("eol")
@@ -290,23 +307,13 @@ function ChatView:is_visible()
     return self._layout:is_visible()
 end
 
----@return integer?
-function ChatView:history_win()
-    return self._layout:history_win()
-end
-
----@return integer?
-function ChatView:prompt_win()
-    return self._layout:prompt_win()
-end
-
 ---@return "history"|"prompt"|"attachments"|nil
 function ChatView:focus_kind()
     local current_win = vim.api.nvim_get_current_win()
-    if self:history_win() == current_win then
+    if self._history_view:owns_win(current_win) then
         return "history"
     end
-    if self:prompt_win() == current_win then
+    if self._prompt_view:owns_win(current_win) then
         return "prompt"
     end
     if self._layout:attachments_view():owns_win(current_win) then
@@ -325,24 +332,22 @@ function ChatView:focus_relative(offset)
     if not current_kind then
         return false
     end
-    local history_win = self:history_win()
-    local prompt_win = self:prompt_win()
     local attachments = self._layout:attachments_view()
     local panels = vim.tbl_filter(function(panel)
         return panel.visible
     end, {
         {
             kind = "history",
-            visible = history_win ~= nil,
+            visible = self._history_view:is_visible(),
             focus = function()
-                vim.api.nvim_set_current_win(history_win)
+                self._history_view:focus()
             end,
         },
         {
             kind = "prompt",
-            visible = prompt_win ~= nil,
+            visible = self._prompt_view:is_visible(),
             focus = function()
-                vim.api.nvim_set_current_win(prompt_win)
+                self._prompt_view:focus()
             end,
         },
         {
@@ -367,10 +372,7 @@ function ChatView:focus_relative(offset)
 end
 
 function ChatView:focus_history()
-    local win = self:history_win()
-    if win then
-        vim.api.nvim_set_current_win(win)
-    end
+    self._history_view:focus()
 end
 
 function ChatView:focus_attachments()

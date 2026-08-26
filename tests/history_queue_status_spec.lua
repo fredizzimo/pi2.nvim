@@ -30,7 +30,7 @@ describe("history queue status rendering", function()
         local h = History.new(TAB)
         vim.api.nvim_win_set_buf(0, h:buf())
         local view = HistoryView.new(h)
-        view:set_win(0)
+        view:use_current_win()
         view:attach()
         if line_count and line_count > 1 then
             h:_with_modifiable(function()

@@ -113,11 +113,19 @@ describe("global live-session registry", function()
         local first_tab = new_tab(vim.fn.getcwd())
         local session = assert(Sessions.get_or_create())
         session.chat:view():show()
-        local first_prompt_win = assert(session.chat:view():prompt_win())
+        local prompt_buf = session.chat:prompt_buf()
+        local first_prompt_win = assert(vim.fn.win_findbuf(prompt_buf)[1])
         local second_tab = new_tab(vim.fn.getcwd())
 
         assert.is_true(Sessions.activate(session))
-        local second_prompt_win = assert(session.chat:view():prompt_win())
+        local second_prompt_win
+        for _, win in ipairs(vim.fn.win_findbuf(prompt_buf)) do
+            if vim.api.nvim_win_get_tabpage(win) == second_tab then
+                second_prompt_win = win
+                break
+            end
+        end
+        assert.is_not_nil(second_prompt_win)
 
         assert.are.equal(session, Sessions.get(first_tab))
         assert.are.equal(session, Sessions.get(second_tab))

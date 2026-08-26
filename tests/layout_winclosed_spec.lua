@@ -36,6 +36,15 @@ local function teardown_chat(chat)
     end
 end
 
+local function panel_win(buf)
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+        if vim.api.nvim_win_get_buf(win) == buf then
+            return win
+        end
+    end
+    return nil
+end
+
 describe("side layout WinClosed height normalization (#31)", function()
     local chat
 
@@ -48,9 +57,8 @@ describe("side layout WinClosed height normalization (#31)", function()
     end)
 
     it("restores column heights after a full-width window closes", function()
-        local layout = chat:view()
-        local hwin = assert(layout:history_win())
-        local pwin = assert(layout:prompt_win())
+        local hwin = assert(panel_win(chat._history:buf()))
+        local pwin = assert(panel_win(chat._prompt:buf()))
 
         local history_before = vim.api.nvim_win_get_height(hwin)
         local prompt_before = vim.api.nvim_win_get_height(pwin)
@@ -83,9 +91,8 @@ describe("side layout WinClosed height normalization (#31)", function()
     end)
 
     it("is idempotent when heights are already correct", function()
-        local layout = chat:view()
-        local hwin = assert(layout:history_win())
-        local pwin = assert(layout:prompt_win())
+        local hwin = assert(panel_win(chat._history:buf()))
+        local pwin = assert(panel_win(chat._prompt:buf()))
         local history_before = vim.api.nvim_win_get_height(hwin)
         local prompt_before = vim.api.nvim_win_get_height(pwin)
 
@@ -109,18 +116,17 @@ describe("side layout WinClosed height normalization (#31)", function()
         assert.has_no.errors(function()
             layout:hide()
         end)
-        assert.is_nil(layout:history_win())
-        assert.is_nil(layout:prompt_win())
+        assert.is_nil(panel_win(chat._history:buf()))
+        assert.is_nil(panel_win(chat._prompt:buf()))
     end)
 
     it("does not touch the column when a π window is closed externally", function()
-        local layout = chat:view()
-        local hwin = assert(layout:history_win())
-        local pwin = assert(layout:prompt_win())
+        local hwin = assert(panel_win(chat._history:buf()))
+        local pwin = assert(panel_win(chat._prompt:buf()))
         -- A user :q on the history window leaves a broken layout; the handler
         -- must leave it alone (no normalize, no error).
         vim.api.nvim_win_close(hwin, false)
-        assert.is_nil(layout:history_win())
-        assert.is_not_nil(layout:prompt_win())
+        assert.is_nil(panel_win(chat._history:buf()))
+        assert.is_not_nil(panel_win(chat._prompt:buf()))
     end)
 end)

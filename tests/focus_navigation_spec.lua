@@ -32,14 +32,17 @@ end
 
 ---@param chat pi.Chat
 ---@return integer?
-local function attachments_win(chat)
-    local attachments_buf = chat._attachments:buf()
+local function panel_win(buf)
     for _, win in ipairs(vim.api.nvim_list_wins()) do
-        if vim.api.nvim_win_get_buf(win) == attachments_buf then
+        if vim.api.nvim_win_get_buf(win) == buf then
             return win
         end
     end
     return nil
+end
+
+local function attachments_win(chat)
+    return panel_win(chat._attachments:buf())
 end
 
 ---@param win integer
@@ -80,8 +83,8 @@ describe("layout-aware chat focus navigation", function()
             chat = new_chat("float")
             chat:view():show()
             add_attachment(chat)
-            local history = assert(chat:view():history_win())
-            local prompt = assert(chat:view():prompt_win())
+            local history = assert(panel_win(chat._history:buf()))
+            local prompt = assert(panel_win(chat._prompt:buf()))
             local attachments = assert(attachments_win(chat))
 
             focus(history)
@@ -98,8 +101,8 @@ describe("layout-aware chat focus navigation", function()
         it("uses only panels that are visible", function()
             chat = new_chat("float")
             chat:view():show()
-            local history = assert(chat:view():history_win())
-            local prompt = assert(chat:view():prompt_win())
+            local history = assert(panel_win(chat._history:buf()))
+            local prompt = assert(panel_win(chat._prompt:buf()))
             assert.is_nil(attachments_win(chat))
 
             focus(history)
@@ -113,7 +116,7 @@ describe("layout-aware chat focus navigation", function()
             chat = new_chat("float")
             chat:view():show()
             add_attachment(chat)
-            local history = assert(chat:view():history_win())
+            local history = assert(panel_win(chat._history:buf()))
             local attachments = assert(attachments_win(chat))
             local commands = {}
 
@@ -136,7 +139,7 @@ describe("layout-aware chat focus navigation", function()
     it("delegates side layout navigation to native window commands", function()
         chat = new_chat("side")
         chat:view():show()
-        local prompt = assert(chat:view():prompt_win())
+        local prompt = assert(panel_win(chat._prompt:buf()))
         local commands = {}
 
         focus(prompt)
