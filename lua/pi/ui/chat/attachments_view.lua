@@ -36,9 +36,17 @@ function AttachmentsView.new(attachments)
     return self
 end
 
+---@return integer?
+function AttachmentsView:_valid_win()
+    if self._win and vim.api.nvim_win_is_valid(self._win) then
+        return self._win
+    end
+    return nil
+end
+
 --- Remove the attachment on this view's cursor row.
 function AttachmentsView:remove_under_cursor()
-    local win = self:win()
+    local win = self:_valid_win()
     if not win then
         return
     end
@@ -51,18 +59,22 @@ function AttachmentsView:count()
     return self._attachments:count()
 end
 
----@return integer?
-function AttachmentsView:win()
-    if self._win and vim.api.nvim_win_is_valid(self._win) then
-        return self._win
-    end
-    return nil
+---@return boolean
+function AttachmentsView:is_visible()
+    return self:_valid_win() ~= nil
 end
 
 ---@param win integer?
 ---@return boolean
 function AttachmentsView:owns_win(win)
     return win ~= nil and self._win == win
+end
+
+function AttachmentsView:focus()
+    local win = self:_valid_win()
+    if win then
+        vim.api.nvim_set_current_win(win)
+    end
 end
 
 ---@param after_win integer
@@ -122,14 +134,14 @@ end
 ---@param width integer
 ---@param height integer
 function AttachmentsView:set_float_geometry(row, col, width, height)
-    local win = self:win()
+    local win = self:_valid_win()
     if win then
         vim.api.nvim_win_set_config(win, { relative = "editor", row = row, col = col, width = width, height = height })
     end
 end
 
 function AttachmentsView:refresh_side_chrome()
-    local win = self:win()
+    local win = self:_valid_win()
     if not win then
         return
     end
@@ -143,7 +155,7 @@ function AttachmentsView:refresh_side_chrome()
 end
 
 function AttachmentsView:resize_side()
-    local win = self:win()
+    local win = self:_valid_win()
     if not win then
         return
     end
@@ -156,20 +168,20 @@ end
 
 ---@return integer
 function AttachmentsView:height()
-    local win = self:win()
+    local win = self:_valid_win()
     return win and vim.api.nvim_win_get_height(win) or 0
 end
 
 ---@param height integer
 function AttachmentsView:set_height(height)
-    local win = self:win()
+    local win = self:_valid_win()
     if win and height > 0 then
         vim.api.nvim_win_set_height(win, height)
     end
 end
 
 function AttachmentsView:clear_winbar()
-    local win = self:win()
+    local win = self:_valid_win()
     if win then
         vim.wo[win].winbar = ""
     end
@@ -177,7 +189,7 @@ end
 
 --- Close the owned window, moving focus away first when needed.
 function AttachmentsView:close()
-    local win = self:win()
+    local win = self:_valid_win()
     if not win then
         self._win = nil
         return

@@ -176,13 +176,23 @@ describe("pi.ChatAttachments", function()
     end)
 
     describe("window view", function()
+        ---@return integer
+        local function attachments_win()
+            for _, win in ipairs(vim.api.nvim_list_wins()) do
+                if vim.api.nvim_win_get_buf(win) == att:buf() then
+                    return win
+                end
+            end
+            error("attachment window not found")
+        end
+
         it("removes the row from the attached window while another window is current", function()
             add_file(100)
             add_file(200)
             local original_win = vim.api.nvim_get_current_win()
             local view = AttachmentsView.new(att)
             view:open_side(original_win)
-            local attachments_win = assert(view:win())
+            local attachments_win = attachments_win()
             vim.api.nvim_win_set_cursor(attachments_win, { 2, 0 })
 
             view:remove_under_cursor()
@@ -205,20 +215,20 @@ describe("pi.ChatAttachments", function()
             local original_win = vim.api.nvim_get_current_win()
             local view = AttachmentsView.new(att)
             view:open_side(original_win)
-            local attachments_win = assert(view:win())
+            local attachments_win = attachments_win()
             vim.api.nvim_set_current_win(attachments_win)
 
             view:close()
 
             assert.is_false(vim.api.nvim_win_is_valid(attachments_win))
             assert.are.equal(original_win, vim.api.nvim_get_current_win())
-            assert.is_nil(view:win())
+            assert.is_false(view:is_visible())
         end)
 
         it("clears an invalid window while closing", function()
             local view = AttachmentsView.new(att)
             view:open_side(vim.api.nvim_get_current_win())
-            local attachments_win = assert(view:win())
+            local attachments_win = attachments_win()
             vim.api.nvim_win_close(attachments_win, true)
 
             view:close()

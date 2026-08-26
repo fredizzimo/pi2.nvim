@@ -209,15 +209,12 @@ function Layout:_normalize_side_heights()
         return
     end
     -- Capture the attachments height before wincmd _ shrinks it.
-    local awin = self:attachments_win()
-    local target_attachments_height = awin and vim.api.nvim_win_get_height(awin) or 0
+    local target_attachments_height = self._attachments:height()
     vim.api.nvim_win_call(hwin, function()
         vim.cmd("wincmd _")
     end)
     vim.api.nvim_win_set_height(pwin, self._prompt:content_height())
-    if awin and target_attachments_height > 0 then
-        vim.api.nvim_win_set_height(awin, target_attachments_height)
-    end
+    self._attachments:set_height(target_attachments_height)
 end
 
 function Layout:_close_history_win()
@@ -316,8 +313,7 @@ function Layout:_reposition_float_stack(target_width, target_height, float_cfg)
 
     if attach_count > 0 then
         local attach_row = prompt_row + prompt_height + 2
-        local awin = self:attachments_win()
-        if awin then
+        if self._attachments:is_visible() then
             self._attachments:set_float_geometry(attach_row, col, width, attach_count)
         else
             self._attachments:open_float(col, attach_row, width, border)
@@ -332,7 +328,7 @@ function Layout:refresh_attachments()
     local is_float = self._mode == "float"
 
     if self._attachments:count() == 0 then
-        local was_visible = self:attachments_win() ~= nil
+        local was_visible = self._attachments:is_visible()
         self._attachments:close()
         vim.api.nvim_set_current_win(self._prompt_win)
         if was_visible then
@@ -351,10 +347,9 @@ function Layout:refresh_attachments()
     if is_float then
         self:_reposition_float_stack()
     else
-        if not self:attachments_win() then
+        if not self._attachments:is_visible() then
             self._attachments:open_side(self._prompt_win)
         end
-        local awin = self:attachments_win()
         self._attachments:refresh_side_chrome()
         self._attachments:resize_side()
         -- Maximize history, then re-fix prompt and attachments heights.
@@ -610,11 +605,6 @@ function Layout:prompt_win()
         return self._prompt_win
     end
     return nil
-end
-
----@return integer?
-function Layout:attachments_win()
-    return self._attachments:win()
 end
 
 ---@return pi.ChatAttachmentsView

@@ -283,22 +283,17 @@ function ChatView:prompt_win()
     return self._layout:prompt_win()
 end
 
----@return integer?
-function ChatView:attachments_win()
-    return self._layout:attachments_win()
-end
-
 ---@return "history"|"prompt"|"attachments"|nil
 function ChatView:focus_kind()
     local current_win = vim.api.nvim_get_current_win()
-    for _, panel in ipairs({
-        { kind = "history", win = self:history_win() },
-        { kind = "prompt", win = self:prompt_win() },
-        { kind = "attachments", win = self:attachments_win() },
-    }) do
-        if panel.win == current_win then
-            return panel.kind
-        end
+    if self:history_win() == current_win then
+        return "history"
+    end
+    if self:prompt_win() == current_win then
+        return "prompt"
+    end
+    if self._layout:attachments_view():owns_win(current_win) then
+        return "attachments"
     end
     return nil
 end
@@ -313,12 +308,33 @@ function ChatView:focus_relative(offset)
     if not current_kind then
         return false
     end
+    local history_win = self:history_win()
+    local prompt_win = self:prompt_win()
+    local attachments = self._layout:attachments_view()
     local panels = vim.tbl_filter(function(panel)
-        return panel.win ~= nil
+        return panel.visible
     end, {
-        { kind = "history", win = self:history_win() },
-        { kind = "prompt", win = self:prompt_win() },
-        { kind = "attachments", win = self:attachments_win() },
+        {
+            kind = "history",
+            visible = history_win ~= nil,
+            focus = function()
+                vim.api.nvim_set_current_win(history_win)
+            end,
+        },
+        {
+            kind = "prompt",
+            visible = prompt_win ~= nil,
+            focus = function()
+                vim.api.nvim_set_current_win(prompt_win)
+            end,
+        },
+        {
+            kind = "attachments",
+            visible = attachments:is_visible(),
+            focus = function()
+                attachments:focus()
+            end,
+        },
     })
     for index, panel in ipairs(panels) do
         if panel.kind == current_kind then
@@ -326,7 +342,7 @@ function ChatView:focus_relative(offset)
             if not target then
                 return false
             end
-            vim.api.nvim_set_current_win(target.win)
+            target.focus()
             return true
         end
     end
@@ -341,10 +357,7 @@ function ChatView:focus_history()
 end
 
 function ChatView:focus_attachments()
-    local win = self:attachments_win()
-    if win then
-        vim.api.nvim_set_current_win(win)
-    end
+    self._layout:attachments_view():focus()
 end
 
 --- Remove the attachment on the active attachment window's cursor row.

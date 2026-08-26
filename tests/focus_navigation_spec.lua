@@ -30,6 +30,18 @@ local function add_attachment(chat)
     chat._attachments:_add_item("image.png", "data", "image/png", 4)
 end
 
+---@param chat pi.Chat
+---@return integer?
+local function attachments_win(chat)
+    local attachments_buf = chat._attachments:buf()
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+        if vim.api.nvim_win_get_buf(win) == attachments_buf then
+            return win
+        end
+    end
+    return nil
+end
+
 ---@param win integer
 local function focus(win)
     vim.api.nvim_set_current_win(win)
@@ -70,7 +82,7 @@ describe("layout-aware chat focus navigation", function()
             add_attachment(chat)
             local history = assert(chat:view():history_win())
             local prompt = assert(chat:view():prompt_win())
-            local attachments = assert(chat:view():attachments_win())
+            local attachments = assert(attachments_win(chat))
 
             focus(history)
             Pi.focus_down()
@@ -88,7 +100,7 @@ describe("layout-aware chat focus navigation", function()
             chat:view():show()
             local history = assert(chat:view():history_win())
             local prompt = assert(chat:view():prompt_win())
-            assert.is_nil(chat:view():attachments_win())
+            assert.is_nil(attachments_win(chat))
 
             focus(history)
             Pi.focus_down()
@@ -102,7 +114,7 @@ describe("layout-aware chat focus navigation", function()
             chat:view():show()
             add_attachment(chat)
             local history = assert(chat:view():history_win())
-            local attachments = assert(chat:view():attachments_win())
+            local attachments = assert(attachments_win(chat))
             local commands = {}
 
             focus(history)
