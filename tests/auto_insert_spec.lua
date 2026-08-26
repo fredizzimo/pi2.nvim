@@ -80,7 +80,7 @@ describe("automatic prompt insert mode", function()
         show_chat(chat)
         local prompt_win = assert(chat:view():prompt_win())
         vim.api.nvim_set_current_win(editor_win)
-        chat._prompt._resume_insert = "eol"
+        chat:view():prompt_view():set_resume_insert("eol")
         vim.api.nvim_get_mode = function()
             return { mode = "i" }
         end
@@ -90,7 +90,7 @@ describe("automatic prompt insert mode", function()
         vim.wait(100)
 
         assert.are.same({}, commands)
-        assert.are.equal("eol", chat._prompt._resume_insert)
+        assert.are.equal("eol", chat:view():prompt_view():resume_insert())
     end)
 
     local scenarios = {
@@ -102,7 +102,7 @@ describe("automatic prompt insert mode", function()
                 show_chat(chat)
                 vim.cmd = record_insert_commands(commands)
 
-                chat._prompt:focus()
+                chat:view():focus_prompt()
             end,
         },
         {
@@ -114,7 +114,7 @@ describe("automatic prompt insert mode", function()
                 show_chat(chat)
                 local prompt_win = assert(chat:view():prompt_win())
                 vim.api.nvim_set_current_win(editor_win)
-                chat._prompt._resume_insert = "eol"
+                chat:view():prompt_view():set_resume_insert("eol")
                 vim.cmd = record_insert_commands(commands)
 
                 vim.api.nvim_set_current_win(prompt_win)

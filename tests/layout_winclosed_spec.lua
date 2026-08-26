@@ -55,7 +55,7 @@ describe("side layout WinClosed height normalization (#31)", function()
         local history_before = vim.api.nvim_win_get_height(hwin)
         local prompt_before = vim.api.nvim_win_get_height(pwin)
         -- The prompt starts pinned to its content height.
-        assert.equals(prompt_before, chat._prompt:content_height())
+        assert.equals(prompt_before, chat:view():prompt_view():content_height())
 
         -- Reproduce toggleterm's horizontal terminal: full-width bottom split
         -- from the prompt, resized to 30% of the screen.
@@ -71,12 +71,12 @@ describe("side layout WinClosed height normalization (#31)", function()
         -- tick (the closed window's height is handed back to the frame tree
         -- only after the autocmd fires); wait for it to settle.
         vim.wait(500, function()
-            return vim.api.nvim_win_get_height(pwin) == chat._prompt:content_height()
+            return vim.api.nvim_win_get_height(pwin) == chat:view():prompt_view():content_height()
         end)
         -- Heights must be fixed already, without any text change.
         assert.equals(
             vim.api.nvim_win_get_height(pwin),
-            chat._prompt:content_height(),
+            chat:view():prompt_view():content_height(),
             "prompt pinned back to its content height"
         )
         assert.equals(vim.api.nvim_win_get_height(hwin), history_before, "history restored to its full height")

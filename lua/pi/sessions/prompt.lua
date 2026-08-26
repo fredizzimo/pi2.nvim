@@ -1,16 +1,13 @@
---- Prompt buffer management.
+--- Session-owned prompt buffer and input state.
 
 ---@class pi.ChatPrompt
 ---@field _buf integer
----@field _win integer?
----@field _layout pi.LayoutMode
 ---@field _statusline pi.StatusLine
 ---@field _attachments pi.ChatAttachments
 ---@field _tab pi.TabId
----@field _zen boolean
 ---@field _bash_mode boolean
 ---@field _on_bash_mode_change fun(is_bash: boolean)?
----@field _resume_insert? "eol"|"bol"|"mid"
+---@field _on_view_change fun()?
 local Prompt = {}
 Prompt.__index = Prompt
 
@@ -22,42 +19,17 @@ local Draft = require("pi.draft")
 local Paste = require("pi.paste")
 local StatusLine = require("pi.ui.chat.statusline")
 
-Prompt.HEIGHT = 5
-Prompt.MAX_HEIGHT = 15
-
----@param win integer
----@return integer
-local function window_text_rows(win)
-    local info = vim.fn.getwininfo(win)
-    if info and info[1] then
-        return info[1].height
-    end
-    local height = vim.api.nvim_win_get_height(win)
-    if vim.wo[win].winbar ~= "" then
-        height = height - 1
-    end
-    return math.max(height, 1)
-end
-
----@param mode string?
----@return boolean
-local function is_visual_mode(mode)
-    local first = mode and mode:sub(1, 1) or ""
-    return first == "v" or first == "V" or first == "\22"
-end
-
 ---@param tab pi.TabId
 ---@param attachments pi.ChatAttachments
 ---@param defer_filetype? boolean
 ---@return pi.ChatPrompt
 function Prompt.new(tab, attachments, defer_filetype)
     local self = setmetatable({}, Prompt)
-    self._win = nil
     self._attachments = attachments
     self._tab = tab
-    self._zen = false
     self._bash_mode = false
     self._on_bash_mode_change = nil
+    self._on_view_change = nil
 
     self._buf = vim.api.nvim_create_buf(false, true)
     vim.bo[self._buf].buftype = "nofile"
@@ -99,62 +71,17 @@ function Prompt.new(tab, attachments, defer_filetype)
 
     vim.bo[self._buf].completefunc = "v:lua.require'pi.completion.omnifunc'.completefunc"
     Decorators.attach(self._buf)
-
     Keys.bind_wrapped_line_navigation(self._buf)
 
-    vim.api.nvim_create_autocmd("BufLeave", {
-        buffer = self._buf,
-        callback = function()
-            vim.cmd("stopinsert")
-        end,
-    })
-
     self._statusline = StatusLine.new(self._buf, tab, function()
-        return self:win()
+        return nil
     end)
 
-    -- Auto-resize prompt window to fit content while editing.
-    -- Order matters: resize first (uses content height minus status padding),
-    -- then render status line (uses resulting window height for padding).
     vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
         buffer = self._buf,
         callback = function()
-            self:resize()
-            self:_render_statusline()
             self:_refresh_bash_mode()
-        end,
-    })
-
-    -- Visual-mode delete-all (e.g. ggVGx) can leave the statusline extmark
-    -- visually stale until after the mode switch completes. Re-render once
-    -- when leaving Visual mode instead of syncing on every line change.
-    vim.api.nvim_create_autocmd("ModeChanged", {
-        buffer = self._buf,
-        callback = function()
-            local ev = vim.v.event or {}
-            if not is_visual_mode(ev.old_mode) or is_visual_mode(ev.new_mode) then
-                return
-            end
-            vim.schedule(function()
-                self:resize()
-                self:_render_statusline()
-            end)
-        end,
-    })
-
-    -- Re-render status line padding when the window is resized externally
-    -- (e.g. <C-w>+, split drag). Without this, padding stays stale until
-    -- the next text change.
-    vim.api.nvim_create_autocmd("WinResized", {
-        callback = function()
-            if self._win and vim.api.nvim_win_is_valid(self._win) then
-                for _, win in ipairs(vim.v.event.windows) do
-                    if win == self._win then
-                        self:_render_statusline()
-                        return
-                    end
-                end
-            end
+            self:_notify_view_change()
         end,
     })
 
@@ -183,6 +110,17 @@ end
 ---@param cb fun(is_bash: boolean)
 function Prompt:set_on_bash_mode_change(cb)
     self._on_bash_mode_change = cb
+end
+
+---@param cb fun()
+function Prompt:set_on_view_change(cb)
+    self._on_view_change = cb
+end
+
+function Prompt:_notify_view_change()
+    if self._on_view_change then
+        self._on_view_change()
+    end
 end
 
 ---@return boolean
@@ -215,95 +153,6 @@ function Prompt:_refresh_bash_mode()
     end
 end
 
---- Re-render the prompt statusline and reset wrapped scrolling when the
---- whole prompt fits again. Neovim can leave stale skipcol/topline state
---- after a wrapped line splits before the statusline extmark is moved.
-function Prompt:_render_statusline()
-    self._statusline:render()
-    self:_reset_view_if_content_fits()
-end
-
-function Prompt:_reset_view_if_content_fits()
-    if not self._win or not vim.api.nvim_win_is_valid(self._win) then
-        return
-    end
-    if vim.api.nvim_win_text_height(self._win, {}).all > window_text_rows(self._win) then
-        return
-    end
-    vim.api.nvim_win_call(self._win, function()
-        vim.fn.winrestview({ topline = 1, skipcol = 0 })
-    end)
-end
-
----@param win integer?
-function Prompt:set_win(win)
-    self._win = win
-    self:_render_statusline()
-end
-
----@param mode pi.LayoutMode
-function Prompt:set_layout(mode)
-    self._layout = mode
-    self:_render_statusline()
-end
-
----@param zen boolean
-function Prompt:set_zen(zen)
-    self._zen = zen
-end
-
-function Prompt:resize()
-    if self._zen then
-        return
-    end
-    if not self._win or not vim.api.nvim_win_is_valid(self._win) then
-        return
-    end
-    local visual_lines = vim.api.nvim_win_text_height(self._win, {}).all
-    -- Subtract status line virt_lines (padding + status) so padding doesn't
-    -- prevent the window from shrinking. Add 1 back for the status line itself.
-    local content_lines = visual_lines - self._statusline:virt_line_count() + 1
-    local target_height = math.max(Prompt.HEIGHT, math.min(content_lines, Prompt.MAX_HEIGHT))
-    if vim.wo[self._win].winbar ~= "" then
-        target_height = target_height + 1
-    end
-    local current_height = vim.api.nvim_win_get_height(self._win)
-    if target_height ~= current_height then
-        if self._layout == "float" then
-            vim.api.nvim_win_set_config(self._win, { height = target_height })
-        else
-            vim.api.nvim_win_set_height(self._win, target_height)
-        end
-    end
-end
-
----@return integer?
-function Prompt:win()
-    if self._win and vim.api.nvim_win_is_valid(self._win) then
-        return self._win
-    end
-    return nil
-end
-
----@param cb? fun()
-function Prompt:focus(cb)
-    if not self._win or not vim.api.nvim_win_is_valid(self._win) then
-        return
-    end
-    local already_focused = vim.api.nvim_get_current_win() == self._win
-    vim.api.nvim_set_current_win(self._win)
-    vim.schedule(function()
-        -- WinEnter owns auto-insert when focus moves into the prompt. If the
-        -- prompt was already current, no WinEnter fires, so request it here.
-        if already_focused and Config.options.prompt.auto_insert ~= false then
-            vim.cmd("startinsert")
-        end
-        if cb then
-            cb()
-        end
-    end)
-end
-
 ---@return string
 function Prompt:text()
     if not self._buf or not vim.api.nvim_buf_is_valid(self._buf) then
@@ -316,9 +165,8 @@ end
 function Prompt:clear_text()
     if self._buf and vim.api.nvim_buf_is_valid(self._buf) then
         vim.api.nvim_buf_set_lines(self._buf, 0, -1, false, { "" })
-        self:resize()
-        self:_render_statusline()
         self:_refresh_bash_mode()
+        self:_notify_view_change()
     end
 end
 
@@ -329,9 +177,8 @@ function Prompt:set_text(text)
     if self._buf and vim.api.nvim_buf_is_valid(self._buf) then
         local lines = text == "" and { "" } or vim.split(text, "\n", { plain = true })
         vim.api.nvim_buf_set_lines(self._buf, 0, -1, false, lines)
-        self:resize()
-        self:_render_statusline()
         self:_refresh_bash_mode()
+        self:_notify_view_change()
         self:_save_draft()
     end
 end
@@ -353,6 +200,8 @@ function Prompt:set_workspace(cwd)
     local draft = Draft.restore_once()
     if draft and draft ~= "" then
         vim.api.nvim_buf_set_lines(self._buf, 0, -1, false, vim.split(draft, "\n", { plain = true }))
+        self:_refresh_bash_mode()
+        self:_notify_view_change()
     end
 end
 
@@ -365,19 +214,6 @@ function Prompt:_save_draft()
     end
     local text = table.concat(vim.api.nvim_buf_get_lines(self._buf, 0, -1, false), "\n")
     Draft.save(vim.trim(text) == "" and "" or text)
-end
-
----@return integer
-function Prompt:content_height()
-    if not self._buf or not vim.api.nvim_buf_is_valid(self._buf) then
-        return Prompt.HEIGHT
-    end
-    local line_count = vim.api.nvim_buf_line_count(self._buf) + 1 -- +1 for status line
-    local target_height = math.max(Prompt.HEIGHT, math.min(line_count, Prompt.MAX_HEIGHT))
-    if self._win and vim.api.nvim_win_is_valid(self._win) and vim.wo[self._win].winbar ~= "" then
-        target_height = target_height + 1
-    end
-    return target_height
 end
 
 return Prompt

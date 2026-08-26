@@ -1,7 +1,7 @@
 --- Zen mode — full-screen overlay with centered prompt for focused editing.
 
 ---@class pi.Zen
----@field _prompt pi.ChatPrompt
+---@field _prompt pi.ChatPromptView
 ---@field _backdrop_win integer?
 ---@field _win integer?
 ---@field _prev_win integer?
@@ -18,7 +18,7 @@ local Keys = require("pi.keys")
 local BACKDROP_ZINDEX = 40
 local ZEN_ZINDEX = 41
 
----@param prompt pi.ChatPrompt
+---@param prompt pi.ChatPromptView
 ---@return pi.Zen
 function Zen.new(prompt)
     local self = setmetatable({}, Zen)

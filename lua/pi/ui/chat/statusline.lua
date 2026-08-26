@@ -297,8 +297,14 @@ function StatusLine.new(buf, tab, win_fn)
     return self
 end
 
+---@param win_fn fun(): integer?
+function StatusLine:set_win_fn(win_fn)
+    self._win_fn = win_fn
+    self:render()
+end
+
 --- Number of virt_lines currently rendered (padding + status).
---- Used by Prompt:resize() to subtract padding from visual line count.
+--- Used by PromptView:resize() to subtract padding from visual line count.
 ---@return integer
 function StatusLine:virt_line_count()
     return self._virt_line_count

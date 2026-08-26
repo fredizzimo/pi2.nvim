@@ -40,7 +40,7 @@ local ChatView = require("pi.ui.chat.view")
 local Attention = require("pi.attention")
 local History = require("pi.ui.chat.history")
 local Render = require("pi.ui.render")
-local Prompt = require("pi.ui.chat.prompt")
+local Prompt = require("pi.sessions.prompt")
 local Attachments = require("pi.ui.chat.attachments")
 local Mentions = require("pi.ui.chat.mentions")
 local Vision = require("pi.vision")
@@ -107,6 +107,9 @@ function Chat.new(tab, mode, agent, session_key)
     self._vision_inflight = nil
     self._prompt:set_on_bash_mode_change(function(is_bash)
         self._view:set_bash_mode(is_bash)
+    end)
+    self._prompt:set_on_view_change(function()
+        self._view:prompt_view():refresh()
     end)
     self._attachments:set_on_change(function()
         self._view:refresh_attachments()
@@ -673,12 +676,7 @@ function Chat:_set_prompt_draft(text)
         end
         local lines = vim.split(text, "\n", { plain = true })
         vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-        local win = self._prompt:win()
-        if win then
-            local row = math.max(#lines, 1)
-            local col = #(lines[row] or "")
-            pcall(vim.api.nvim_win_set_cursor, win, { row, col })
-        end
+        self._view:prompt_view():move_cursor_to_end(lines)
     end)
 end
 

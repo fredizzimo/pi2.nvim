@@ -7,6 +7,7 @@
 ---@field _layout_mode pi.LayoutMode
 ---@field _history pi.ChatHistory
 ---@field _prompt pi.ChatPrompt
+---@field _prompt_view pi.ChatPromptView
 ---@field _attachments pi.ChatAttachments
 ---@field _zen pi.Zen
 local ChatView = {}
@@ -14,6 +15,7 @@ ChatView.__index = ChatView
 
 local Config = require("pi.config")
 local Layout = require("pi.ui.chat.layout")
+local PromptView = require("pi.ui.chat.prompt_view")
 local Zen = require("pi.ui.chat.zen")
 
 ---@param tab pi.TabId
@@ -28,10 +30,11 @@ function ChatView.new(tab, mode, history, prompt, attachments)
     self._layout_mode = mode
     self._history = history
     self._prompt = prompt
+    self._prompt_view = PromptView.new(prompt)
     self._attachments = attachments
-    self._layout = Layout.new(mode, history, prompt, attachments)
+    self._layout = Layout.new(mode, history, self._prompt_view, attachments)
     self._layouts = { [tab] = self._layout }
-    self._zen = Zen.new(prompt)
+    self._zen = Zen.new(self._prompt_view)
     self:_set_window_autocmds()
     return self
 end
@@ -84,11 +87,11 @@ function ChatView:_set_window_autocmds()
                     return
                 end
                 if Config.options.prompt.auto_insert == false then
-                    self._prompt._resume_insert = nil
+                    self._prompt_view:set_resume_insert(nil)
                 elseif vim.api.nvim_get_mode().mode ~= "i" then
-                    local resume = self._prompt._resume_insert
+                    local resume = self._prompt_view:resume_insert()
                     if resume then
-                        self._prompt._resume_insert = nil
+                        self._prompt_view:set_resume_insert(nil)
                         if resume == "eol" then
                             vim.cmd("startinsert!")
                         elseif resume == "mid" then
@@ -121,6 +124,11 @@ function ChatView:_auto_dispatch_attention_on_prompt_focus()
     return require("pi.attention").open_next_for_tab(self:tab())
 end
 
+---@return pi.ChatPromptView
+function ChatView:prompt_view()
+    return self._prompt_view
+end
+
 ---@return boolean
 function ChatView:has_draft()
     return self._prompt:text() ~= "" or self._attachments:count() > 0
@@ -131,7 +139,7 @@ end
 function ChatView:_layout_for(tab)
     local layout = self._layouts[tab]
     if not layout then
-        layout = Layout.new(self._layout_mode, self._history, self._prompt, self._attachments)
+        layout = Layout.new(self._layout_mode, self._history, self._prompt_view, self._attachments)
         self._layouts[tab] = layout
     end
     return layout
@@ -142,7 +150,7 @@ function ChatView:select(tab)
     self._tab = tab
     self._layout = self:_layout_for(tab)
     self._history:set_win(self._layout:history_win())
-    self._prompt:set_win(self._layout:prompt_win())
+    self._prompt_view:set_win(self._layout:prompt_win())
 end
 
 ---@param tab pi.TabId
@@ -196,7 +204,7 @@ end
 ---@param cb? fun()
 function ChatView:focus_prompt(cb)
     vim.schedule(function()
-        self._prompt:focus(cb)
+        self._prompt_view:focus(cb)
     end)
 end
 
@@ -229,7 +237,7 @@ end
 
 ---@param cb? fun()
 function ChatView:toggle_layout(cb)
-    self._prompt._resume_insert = nil
+    self._prompt_view:set_resume_insert(nil)
     self._layout:toggle()
     self:refresh_prompt_attention()
 
@@ -241,11 +249,11 @@ function ChatView:toggle_layout(cb)
         local line = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(pwin), cur[1] - 1, cur[1], false)[1] or ""
         local last_col = math.max(0, #line - 1)
         if cur[2] >= last_col then
-            self._prompt._resume_insert = "eol"
+            self._prompt_view:set_resume_insert("eol")
         elseif cur[2] == 0 then
-            self._prompt._resume_insert = "bol"
+            self._prompt_view:set_resume_insert("bol")
         else
-            self._prompt._resume_insert = "mid"
+            self._prompt_view:set_resume_insert("mid")
         end
     end
 

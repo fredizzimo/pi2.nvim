@@ -8,7 +8,7 @@
 ---@field _tab integer? Tab the side windows live in (captured on show)
 ---@field _winclosed_autocmd integer WinClosed handler id (for teardown/tests)
 ---@field _history pi.ChatHistory
----@field _prompt pi.ChatPrompt
+---@field _prompt pi.ChatPromptView
 ---@field _attachments pi.ChatAttachments
 ---@field _has_attention boolean
 ---@field _bash_mode boolean
@@ -16,7 +16,7 @@ local Layout = {}
 Layout.__index = Layout
 
 local Config = require("pi.config")
-local Prompt = require("pi.ui.chat.prompt")
+local PromptView = require("pi.ui.chat.prompt_view")
 local Highlights = require("pi.ui.highlights")
 local Render = require("pi.ui.render")
 
@@ -121,7 +121,7 @@ end
 
 ---@param mode pi.LayoutMode
 ---@param history pi.ChatHistory
----@param prompt pi.ChatPrompt
+---@param prompt pi.ChatPromptView
 ---@param attachments pi.ChatAttachments
 ---@return pi.ChatLayout
 function Layout.new(mode, history, prompt, attachments)
@@ -515,7 +515,7 @@ function Layout:_open_in_side_layout()
     self._history:set_win(self._history_win)
 
     local prompt_winbar = panels.prompt.winbar
-    local prompt_h = Prompt.HEIGHT + (prompt_winbar and 1 or 0)
+    local prompt_h = PromptView.HEIGHT + (prompt_winbar and 1 or 0)
     self._prompt_win = vim.api.nvim_open_win(self._prompt:buf(), false, {
         split = "below",
         win = self._history_win,
@@ -536,7 +536,7 @@ end
 function Layout:_open_in_float_layout()
     local float_cfg = Config.resolve_float_layout()
     local width, total_height = resolve_float_size(float_cfg)
-    local history_height = total_height - Prompt.HEIGHT - 1
+    local history_height = total_height - PromptView.HEIGHT - 1
     local col = math.floor((vim.o.columns - width) / 2)
     local row = math.floor((vim.o.lines - vim.o.cmdheight - 1 - total_height) / 2)
     local border = float_cfg.border or "rounded"
@@ -572,7 +572,7 @@ function Layout:_open_in_float_layout()
         vim.tbl_deep_extend("force", {
             relative = "editor",
             width = width,
-            height = Prompt.HEIGHT,
+            height = PromptView.HEIGHT,
             col = col,
             row = row + history_height + 2,
             style = "minimal",
