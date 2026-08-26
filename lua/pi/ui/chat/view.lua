@@ -12,7 +12,6 @@
 ---@field _prompt_view pi.ChatPromptView
 ---@field _prompt_views table<pi.TabId, pi.ChatPromptView>
 ---@field _attachments pi.ChatAttachments
----@field _zen pi.Zen
 ---@field _augroup integer
 local ChatView = {}
 ChatView.__index = ChatView
@@ -21,7 +20,6 @@ local Config = require("pi.config")
 local Layout = require("pi.ui.chat.layout")
 local HistoryView = require("pi.ui.chat.history_view")
 local PromptView = require("pi.ui.chat.prompt_view")
-local Zen = require("pi.ui.chat.zen")
 local Window = require("pi.ui.chat.window")
 
 ---@param tab pi.TabId
@@ -45,7 +43,6 @@ function ChatView.new(tab, mode, history, prompt, attachments)
     self._attachments = attachments
     self._layout = Layout.new(mode, self._history_view, self._prompt_view, attachments)
     self._layouts = { [tab] = self._layout }
-    self._zen = Zen.new(self._prompt_view)
     self._augroup = Window.create_augroup("View")
     self:_set_window_autocmds()
     return self
@@ -64,8 +61,7 @@ function ChatView:_set_window_autocmds()
                 return
             end
 
-            local prev = vim.fn.win_getid(vim.fn.winnr("#"))
-            if self._prompt_view:owns_win(prev) then
+            if self._prompt_view:was_previous_window() then
                 return
             end
 
@@ -162,9 +158,7 @@ end
 
 ---@param tab pi.TabId
 function ChatView:select(tab)
-    if self._zen:is_active() then
-        self._zen:exit()
-    end
+    self._layout:exit_zen()
     self._tab = tab
     self._layout = self:_layout_for(tab)
     self._history_view = self._history_views[tab]
@@ -172,7 +166,6 @@ function ChatView:select(tab)
     self._history_view:attach()
     self._prompt_view:set_tab(tab)
     self._prompt_view:attach()
-    self._zen = Zen.new(self._prompt_view)
 end
 
 ---@param tab pi.TabId
@@ -244,16 +237,11 @@ function ChatView:show_and_focus(opts)
 end
 
 function ChatView:hide()
-    if self._zen:is_active() then
-        self._zen:exit()
-    end
+    self._layout:exit_zen()
     self._layout:hide()
 end
 
 function ChatView:hide_all()
-    if self._zen:is_active() then
-        self._zen:exit()
-    end
     self._history_view:detach()
     self._prompt_view:detach()
     for tab, layout in pairs(self._layouts) do
@@ -319,7 +307,7 @@ function ChatView:focus_kind()
     if self._history_view:owns_win(current_win) then
         return "history"
     end
-    if self._prompt_view:owns_win(current_win) then
+    if self._prompt_view:is_focused() then
         return "prompt"
     end
     if self._layout:attachments_view():owns_win(current_win) then
@@ -331,6 +319,9 @@ end
 ---@param offset -1|1
 ---@return boolean handled
 function ChatView:focus_relative(offset)
+    if self:zen_active() then
+        return self._prompt_view:is_focused()
+    end
     if self:layout() ~= "float" then
         return false
     end
@@ -378,11 +369,15 @@ function ChatView:focus_relative(offset)
 end
 
 function ChatView:focus_history()
-    self._history_view:focus()
+    if not self:zen_active() then
+        self._history_view:focus()
+    end
 end
 
 function ChatView:focus_attachments()
-    self._layout:attachments_view():focus()
+    if not self:zen_active() then
+        self._layout:attachments_view():focus()
+    end
 end
 
 --- Remove the attachment on the active attachment window's cursor row.
@@ -404,21 +399,23 @@ function ChatView:toggle()
 end
 
 function ChatView:zen_toggle()
-    if not self:is_visible() then
-        self:show_and_focus()
+    if self:zen_active() then
+        self._layout:exit_zen()
+        return
     end
-    self._zen:toggle()
+    if not self:is_visible() then
+        self:show()
+    end
+    self._layout:enter_zen()
 end
 
 ---@return boolean
 function ChatView:zen_active()
-    return self._zen:is_active()
+    return self._layout:is_zen()
 end
 
 function ChatView:exit_zen()
-    if self._zen:is_active() then
-        self._zen:exit()
-    end
+    self._layout:exit_zen()
 end
 
 ---@param is_bash boolean

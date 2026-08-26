@@ -25,17 +25,6 @@ local function windows_for_buffer(buf)
     end, vim.api.nvim_list_wins())
 end
 
----@param buf integer
----@return integer
-local function zen_window_for_buffer(buf)
-    local win = vim.tbl_filter(function(candidate)
-        return vim.api.nvim_win_get_buf(candidate) == buf
-            and vim.wo[candidate].winhighlight:find("PiZen", 1, true) ~= nil
-    end, vim.api.nvim_list_wins())[1]
-    assert.is_not_nil(win)
-    return win
-end
-
 ---@param chat pi.Chat
 local function delete_chat(chat)
     chat:view():hide_all()
@@ -75,7 +64,7 @@ describe("zen chat layout", function()
     for _, value in ipairs({ "side", "float" }) do
         local mode = value
 
-        it("presents a centered prompt and backdrop from the " .. mode .. " layout and restores it", function()
+        it("replaces the " .. mode .. " panels with one centered prompt and backdrop and restores them", function()
             Config.options.zen = vim.tbl_deep_extend("force", {}, original_zen, { width = 37 })
             chat = new_chat(mode)
             chat:view():show_and_focus()
@@ -85,10 +74,13 @@ describe("zen chat layout", function()
 
             chat:view():zen_toggle()
 
-            local zen_prompt = zen_window_for_buffer(chat:prompt_buf())
+            local zen_prompts = windows_for_buffer(chat:prompt_buf())
             assert.is_true(chat:view():zen_active())
             assert.are.equal(mode, Pi.layout())
-            local config = vim.api.nvim_win_get_config(zen_prompt)
+            assert.are.equal(1, #zen_prompts)
+            assert.are.equal(0, #windows_for_buffer(chat._history:buf()))
+            assert.are.equal(0, #windows_for_buffer(chat._attachments:buf()))
+            local config = vim.api.nvim_win_get_config(zen_prompts[1])
             assert.are.equal("editor", config.relative)
             assert.are.equal(37, config.width)
             assert.are.equal(math.floor((vim.o.columns - 37) / 2), config.col)
@@ -118,16 +110,59 @@ describe("zen chat layout", function()
             chat = new_chat("side")
             vim.bo[chat:prompt_buf()].textwidth = case.textwidth
             chat:view():show_and_focus()
-            local prompt = assert(windows_for_buffer(chat:prompt_buf())[1])
-            vim.api.nvim_set_current_win(prompt)
 
             chat:view():zen_toggle()
 
-            local config = vim.api.nvim_win_get_config(zen_window_for_buffer(chat:prompt_buf()))
+            local prompt = assert(windows_for_buffer(chat:prompt_buf())[1])
+            local config = vim.api.nvim_win_get_config(prompt)
             assert.are.equal(case.width, config.width)
             assert.are.equal(math.floor((vim.o.columns - case.width) / 2), config.col)
         end)
     end
+
+    it("restores the normal layout and backdrop when the zen prompt closes externally", function()
+        chat = new_chat("float")
+        chat:view():show_and_focus()
+        chat:view():zen_toggle()
+        local zen_prompt = assert(windows_for_buffer(chat:prompt_buf())[1])
+        assert.are.equal(1, #vim.tbl_filter(function(win)
+            return vim.wo[win].winhighlight:find("PiZenBackdrop", 1, true) ~= nil
+        end, vim.api.nvim_list_wins()))
+
+        vim.api.nvim_win_close(zen_prompt, true)
+        vim.wait(200, function()
+            return not chat:view():zen_active() and #windows_for_buffer(chat._history:buf()) == 1
+        end)
+
+        assert.is_false(chat:view():zen_active())
+        assert.are.equal("float", chat:view():layout())
+        assert.are.equal(1, #windows_for_buffer(chat:prompt_buf()))
+        assert.are.equal(1, #windows_for_buffer(chat._history:buf()))
+        for _, win in ipairs(vim.api.nvim_list_wins()) do
+            assert.is_falsy(vim.wo[win].winhighlight:find("PiZenBackdrop", 1, true))
+        end
+    end)
+
+    it("contains relative and fixed panel navigation in the prompt", function()
+        chat = new_chat("float")
+        chat:view():show_and_focus()
+        chat._attachments:_add_item("image.png", "data", "image/png", 4)
+        chat:view():zen_toggle()
+        local prompt = assert(windows_for_buffer(chat:prompt_buf())[1])
+        vim.api.nvim_set_current_win(prompt)
+        local commands = {}
+        vim.cmd = function(command)
+            commands[#commands + 1] = command
+        end
+
+        Pi.focus_up()
+        Pi.focus_down()
+        chat:view():focus_history()
+        chat:view():focus_attachments()
+
+        assert.are.equal(prompt, vim.api.nvim_get_current_win())
+        assert.are.same({}, commands)
+    end)
 
     it("restores mappings temporarily overridden by zen exit keys", function()
         Config.options.zen = vim.tbl_deep_extend("force", {}, original_zen, {
@@ -152,7 +187,7 @@ describe("zen chat layout", function()
         chat = new_chat("float")
         chat:view():show_and_focus()
         chat:view():zen_toggle()
-        local prompt = zen_window_for_buffer(chat:prompt_buf())
+        local prompt = assert(windows_for_buffer(chat:prompt_buf())[1])
 
         vim.o.columns = original_columns - 2
         chat:view():on_resize()
@@ -172,6 +207,32 @@ describe("zen chat layout", function()
 
         assert.is_false(chat:view():zen_active())
         assert.are.equal("side", chat:view():layout())
+        assert.are.equal(1, #windows_for_buffer(chat._history:buf()))
+    end)
+
+    it("cleans up zen when its tab view detaches", function()
+        chat = new_chat("float")
+        chat:view():show_and_focus()
+        chat:view():zen_toggle()
+        local tab = vim.api.nvim_get_current_tabpage()
+
+        chat:view():detach(tab)
+
+        assert.is_false(chat:view():zen_active())
+        assert.are.equal(0, #windows_for_buffer(chat:prompt_buf()))
+        assert.are.equal(0, #windows_for_buffer(chat._history:buf()))
+    end)
+
+    it("leaves zen before toggling the normal layout", function()
+        chat = new_chat("side")
+        chat:view():show_and_focus()
+        chat:view():zen_toggle()
+
+        chat:view():toggle_layout()
+
+        assert.is_false(chat:view():zen_active())
+        assert.are.equal("float", chat:view():layout())
+        assert.are.equal(1, #windows_for_buffer(chat:prompt_buf()))
         assert.are.equal(1, #windows_for_buffer(chat._history:buf()))
     end)
 end)

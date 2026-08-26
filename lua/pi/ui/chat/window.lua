@@ -93,11 +93,13 @@ end
 ---@return integer
 function M.open(buf, opts)
     local win = vim.api.nvim_open_win(buf, opts.enter or false, window_config(opts))
-    local options = opts.profile == "backdrop" and {} or PANEL_OPTIONS
+    local options = PANEL_OPTIONS
     if opts.profile == "text" then
         options = merge_options(options, TEXT_OPTIONS)
     elseif opts.profile == "attachments" then
         options = merge_options(options, { wrap = false })
+    elseif opts.profile == "backdrop" then
+        options = merge_options(options, { wrap = false, winblend = 50 })
     end
     options = merge_options(options, opts.window_options)
     for name, value in pairs(options) do

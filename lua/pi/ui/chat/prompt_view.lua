@@ -3,9 +3,7 @@
 ---@class pi.ChatPromptView: pi.ChatPromptViewSink
 ---@field _prompt pi.ChatPrompt
 ---@field _win integer?
----@field _override_win integer?
----@field _layout pi.LayoutMode
----@field _zen boolean
+---@field _layout pi.ChatLayoutMode
 ---@field _resume_insert? "eol"|"bol"|"mid"
 ---@field _statusline pi.StatusLineView
 ---@field _augroup integer
@@ -48,8 +46,6 @@ function PromptView.new(prompt, tab)
     local self = setmetatable({}, PromptView)
     self._prompt = prompt
     self._win = nil
-    self._override_win = nil
-    self._zen = false
     self._statusline = StatusLineView.new(prompt:buf(), tab, prompt:statusline(), function()
         return self:_active_win()
     end)
@@ -126,9 +122,6 @@ end
 
 ---@return integer?
 function PromptView:_active_win()
-    if self._override_win and vim.api.nvim_win_is_valid(self._override_win) then
-        return self._override_win
-    end
     return self:_panel_win()
 end
 
@@ -178,10 +171,22 @@ function PromptView:is_visible()
     return self:_panel_win() ~= nil
 end
 
----@param win integer?
 ---@return boolean
-function PromptView:owns_win(win)
-    return win ~= nil and (self._win == win or self._override_win == win)
+function PromptView:is_focused()
+    local win = self:_panel_win()
+    return win ~= nil and vim.api.nvim_get_current_win() == win
+end
+
+---@return boolean
+function PromptView:was_previous_window()
+    local win = self:_panel_win()
+    return win ~= nil and vim.fn.win_getid(vim.fn.winnr("#")) == win
+end
+
+---@param closed_win integer?
+---@return boolean
+function PromptView:was_closed(closed_win)
+    return closed_win ~= nil and self._win == closed_win
 end
 
 --- Adopt the current window for direct component integration tests.
@@ -241,6 +246,31 @@ function PromptView:open_float(row, col, width, height, border, title, config)
     self:set_layout("float")
 end
 
+---@param row integer
+---@param col integer
+---@param width integer
+---@param height integer
+function PromptView:open_zen(row, col, width, height)
+    self._win = Window.open(self:buf(), {
+        mode = "float",
+        profile = "text",
+        enter = true,
+        row = row,
+        col = col,
+        width = width,
+        height = height,
+        border = "none",
+        config = { zindex = 41 },
+        window_options = {
+            conceallevel = 2,
+            virtualedit = "onemore",
+            winbar = "%#PiZen#",
+            winhighlight = "NormalFloat:PiZen",
+        },
+    })
+    self:set_layout("zen")
+end
+
 function PromptView:close()
     local win = self:_panel_win()
     if win then
@@ -287,25 +317,9 @@ function PromptView:set_winbar(title, title_hl)
     end
 end
 
----@param mode pi.LayoutMode
+---@param mode pi.ChatLayoutMode
 function PromptView:set_layout(mode)
     self._layout = mode
-    self:_render_statusline()
-end
-
----@param zen boolean
-function PromptView:set_zen(zen)
-    self._zen = zen
-end
-
----@param win integer
-function PromptView:use_override_win(win)
-    self._override_win = win
-    self:_render_statusline()
-end
-
-function PromptView:clear_override_win()
-    self._override_win = nil
     self:_render_statusline()
 end
 
@@ -383,7 +397,7 @@ function PromptView:refresh()
 end
 
 function PromptView:resize()
-    if self._zen then
+    if self._layout == "zen" then
         return
     end
     local win = self:_active_win()

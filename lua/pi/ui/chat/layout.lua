@@ -1,22 +1,42 @@
 --- Chat layout — stack creation, positioning, and coordination.
 
+---@alias pi.ChatLayoutMode pi.LayoutMode|"zen"
+
 ---@class pi.ChatLayout
----@field _mode pi.LayoutMode
+---@field _mode pi.ChatLayoutMode
+---@field _previous_mode pi.LayoutMode?
 ---@field _tab integer? Tab the side windows live in (captured on show)
 ---@field _augroup integer
 ---@field _history pi.ChatHistoryView
 ---@field _prompt pi.ChatPromptView
 ---@field _attachments pi.ChatAttachmentsView
+---@field _backdrop pi.ChatBackdropView
 ---@field _has_attention boolean
 ---@field _bash_mode boolean
+---@field _bound_zen_keys { lhs: string, modes: string[], saved: table<string, table?> }[]
 local Layout = {}
 Layout.__index = Layout
 
 local Config = require("pi.config")
 local AttachmentsView = require("pi.ui.chat.attachments_view")
+local BackdropView = require("pi.ui.chat.backdrop_view")
 local PromptView = require("pi.ui.chat.prompt_view")
 local Highlights = require("pi.ui.highlights")
+local Keys = require("pi.keys")
 local Window = require("pi.ui.chat.window")
+
+---@param buf integer
+---@param mode string
+---@param lhs string
+---@return table?
+local function get_buf_mapping(buf, mode, lhs)
+    for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, mode)) do
+        if map.lhs == lhs then
+            return map
+        end
+    end
+    return nil
+end
 
 ---@param mode pi.LayoutMode
 ---@param history pi.ChatHistoryView
@@ -26,15 +46,18 @@ local Window = require("pi.ui.chat.window")
 function Layout.new(mode, history, prompt, attachments)
     local self = setmetatable({}, Layout)
     self._mode = mode
+    self._previous_mode = nil
     self._tab = nil
     self._history = history
     self._prompt = prompt
     self._attachments = AttachmentsView.new(attachments)
+    self._backdrop = BackdropView.new()
     self._attachments:set_on_change(function()
         self:refresh_attachments()
     end)
     self._has_attention = false
     self._bash_mode = false
+    self._bound_zen_keys = {}
     self._augroup = Window.create_augroup("Layout")
 
     vim.api.nvim_create_autocmd("WinClosed", {
@@ -69,7 +92,7 @@ function Layout:bash_mode()
 end
 
 function Layout:_refresh_prompt_chrome()
-    if not self._prompt:is_visible() then
+    if self._mode == "zen" or not self._prompt:is_visible() then
         return
     end
     local prompt_cfg = Config.options.panels.prompt
@@ -101,12 +124,20 @@ function Layout:_on_win_closed(closed_win, closed_tab)
     if self._tab and closed_tab ~= self._tab then
         return
     end
+    if self._mode == "zen" and self._prompt:was_closed(closed_win) then
+        vim.schedule(function()
+            if self._mode == "zen" then
+                self:exit_zen()
+            end
+        end)
+        return
+    end
     if self._mode ~= "side" then
         return
     end
     if
         self._history:owns_win(closed_win)
-        or self._prompt:owns_win(closed_win)
+        or self._prompt:was_closed(closed_win)
         or self._attachments:owns_win(closed_win)
     then
         return
@@ -183,7 +214,7 @@ function Layout:_reposition_float_stack(target_width, target_height, float_cfg)
 end
 
 function Layout:refresh_attachments()
-    if not self._prompt:is_visible() then
+    if self._mode == "zen" or not self._prompt:is_visible() then
         return
     end
     local is_float = self._mode == "float"
@@ -248,6 +279,36 @@ function Layout:_open_in_side_layout()
     end)
 end
 
+---@param prompt_buf integer
+---@return { row: integer, col: integer, width: integer, height: integer, ui_width: integer }
+local function zen_geometry(prompt_buf)
+    local tabline_height = 0
+    if vim.o.showtabline == 2 or (vim.o.showtabline == 1 and #vim.api.nvim_list_tabpages() > 1) then
+        tabline_height = 1
+    end
+    local statusline_height = 0
+    if vim.o.laststatus == 2 or vim.o.laststatus == 3 or (vim.o.laststatus == 1 and #vim.api.nvim_list_wins() > 1) then
+        statusline_height = 1
+    end
+    local ui_width = vim.o.columns
+    local configured_width = Config.options.zen and Config.options.zen.width or nil
+    local textwidth = vim.bo[prompt_buf].textwidth
+    local width = math.min(configured_width or (textwidth > 0 and textwidth or 80), ui_width)
+    return {
+        row = tabline_height,
+        col = math.floor((ui_width - width) / 2),
+        width = width,
+        height = vim.o.lines - vim.o.cmdheight - tabline_height - statusline_height,
+        ui_width = ui_width,
+    }
+end
+
+function Layout:_open_in_zen_layout()
+    local geometry = zen_geometry(self._prompt:buf())
+    self._backdrop:open(geometry.row, geometry.ui_width, geometry.height)
+    self._prompt:open_zen(geometry.row, geometry.col, geometry.width, geometry.height)
+end
+
 function Layout:_open_in_float_layout()
     local float_cfg = Config.resolve_float_layout()
     local width, total_height = resolve_float_size(float_cfg)
@@ -272,7 +333,12 @@ function Layout:on_resize()
     if not self:is_visible() then
         return
     end
-    if self._mode == "float" then
+    if self._mode == "zen" then
+        local geometry = zen_geometry(self._prompt:buf())
+        self._backdrop:set_geometry(geometry.row, geometry.ui_width, geometry.height)
+        self._prompt:set_float_geometry(geometry.row, geometry.col, geometry.width)
+        self._prompt:set_height(geometry.height)
+    elseif self._mode == "float" then
         local float_cfg = Config.resolve_float_layout()
         local width, total_height = resolve_float_size(float_cfg)
         self:_reposition_float_stack(width, total_height, float_cfg)
@@ -287,7 +353,9 @@ function Layout:show()
         return false
     end
     self._tab = vim.api.nvim_get_current_tabpage()
-    if self._mode == "float" then
+    if self._mode == "zen" then
+        self:_open_in_zen_layout()
+    elseif self._mode == "float" then
         self:_open_in_float_layout()
     else
         self:_open_in_side_layout()
@@ -299,6 +367,7 @@ function Layout:show()
 end
 
 function Layout:hide()
+    self._backdrop:close()
     self._attachments:clear_winbar()
     self._prompt:clear_winbar()
     self._history:clear_winbar()
@@ -308,18 +377,33 @@ function Layout:hide()
 end
 
 function Layout:destroy()
+    self:_unbind_zen_keys()
+    if self._mode == "zen" then
+        self._mode = self._previous_mode or "side"
+        self._previous_mode = nil
+    end
     self:hide()
+    self._backdrop:destroy()
     pcall(vim.api.nvim_del_augroup_by_id, self._augroup)
 end
 
 ---@return pi.LayoutMode
 function Layout:mode()
-    return self._mode
+    return (self._mode == "zen" and self._previous_mode or self._mode) --[[@as pi.LayoutMode]]
+end
+
+---@return boolean
+function Layout:is_zen()
+    return self._mode == "zen"
 end
 
 ---@param mode pi.LayoutMode
 function Layout:set_mode(mode)
     local prompt_cursor = self._prompt:cursor()
+    if self._mode == "zen" then
+        self:_unbind_zen_keys()
+        self._previous_mode = nil
+    end
     self:hide()
     self._mode = mode
     self:show()
@@ -332,12 +416,102 @@ function Layout:set_mode(mode)
     end
 end
 
+function Layout:_bind_zen_keys()
+    local zen_keys = Config.options.zen and Config.options.zen.keys or nil
+    if not zen_keys then
+        return
+    end
+    local buf = self._prompt:buf()
+    local default_modes = { "n", "i" }
+    self._bound_zen_keys = {}
+    for _, key in ipairs(Keys.resolve(zen_keys.exit)) do
+        local lhs = Keys.lhs(key)
+        local modes = Keys.modes(key, default_modes)
+        local saved = {}
+        for _, mode in ipairs(modes) do
+            saved[mode] = get_buf_mapping(buf, mode, lhs)
+        end
+        Keys.bind(buf, key, function()
+            self:exit_zen()
+        end, { modes = default_modes, nowait = true, desc = "Exit π zen mode" })
+        self._bound_zen_keys[#self._bound_zen_keys + 1] = { lhs = lhs, modes = modes, saved = saved }
+    end
+end
+
+function Layout:_unbind_zen_keys()
+    local buf = self._prompt:buf()
+    if not vim.api.nvim_buf_is_valid(buf) then
+        self._bound_zen_keys = {}
+        return
+    end
+    for _, entry in ipairs(self._bound_zen_keys) do
+        for _, mode in ipairs(entry.modes) do
+            pcall(vim.keymap.del, mode, entry.lhs, { buffer = buf })
+            local previous = entry.saved[mode]
+            if previous then
+                pcall(vim.keymap.set, mode, entry.lhs, previous.callback or previous.rhs or "", {
+                    buffer = buf,
+                    silent = previous.silent == 1,
+                    nowait = previous.nowait == 1,
+                    expr = previous.expr == 1,
+                    noremap = previous.noremap == 1,
+                    desc = previous.desc,
+                })
+            end
+        end
+    end
+    self._bound_zen_keys = {}
+end
+
+function Layout:enter_zen()
+    if self._mode == "zen" then
+        return
+    end
+    local cursor = self._prompt:cursor()
+    self:hide()
+    self._previous_mode = self._mode --[[@as pi.LayoutMode]]
+    self._mode = "zen"
+    self:_bind_zen_keys()
+    self:show()
+    if cursor then
+        self._prompt:set_cursor(cursor)
+    end
+    if Config.options.prompt.auto_insert ~= false then
+        vim.cmd("startinsert")
+    end
+end
+
+function Layout:exit_zen()
+    if self._mode ~= "zen" then
+        return
+    end
+    local cursor = self._prompt:cursor()
+    local previous_mode = self._previous_mode or "side"
+    self._mode = previous_mode
+    self._previous_mode = nil
+    self:_unbind_zen_keys()
+    self:hide()
+    self:show()
+    self._prompt:resize()
+    if self._attachments:count() > 0 then
+        self:refresh_attachments()
+    end
+    if cursor then
+        self._prompt:set_cursor(cursor)
+    end
+    self._prompt:focus()
+end
+
 function Layout:toggle()
-    self:set_mode(self._mode == "side" and "float" or "side")
+    local mode = self._mode == "zen" and self._previous_mode or self._mode
+    self:set_mode(mode == "side" and "float" or "side")
 end
 
 ---@return boolean
 function Layout:is_visible()
+    if self._mode == "zen" then
+        return self._prompt:is_visible()
+    end
     return self._history:is_visible() and self._prompt:is_visible()
 end
 
