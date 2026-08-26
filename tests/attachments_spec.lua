@@ -39,7 +39,8 @@ local function make_image_file(bytes)
 end
 
 describe("pi.ChatAttachments", function()
-    local Attachments = require("pi.ui.chat.attachments")
+    local Attachments = require("pi.sessions.attachments")
+    local AttachmentsView = require("pi.ui.chat.attachments_view")
 
     local att
     local tmp_files
@@ -171,6 +172,58 @@ describe("pi.ChatAttachments", function()
             att:clear()
             assert.are_equal(0, att:count())
             assert.are_same({ "" }, buf_lines())
+        end)
+    end)
+
+    describe("window view", function()
+        it("removes the row from the attached window while another window is current", function()
+            add_file(100)
+            add_file(200)
+            local original_win = vim.api.nvim_get_current_win()
+            local view = AttachmentsView.new(att)
+            view:open_side(original_win)
+            local attachments_win = assert(view:win())
+            vim.api.nvim_win_set_cursor(attachments_win, { 2, 0 })
+
+            view:remove_under_cursor()
+
+            assert.are.equal(1, att:count())
+            assert.are.equal(100, att._items[1].size)
+            vim.api.nvim_win_close(attachments_win, true)
+        end)
+
+        it("does not remove an attachment while detached", function()
+            add_file(100)
+            local view = AttachmentsView.new(att)
+
+            view:remove_under_cursor()
+
+            assert.are.equal(1, att:count())
+        end)
+
+        it("closes its active window and moves focus away", function()
+            local original_win = vim.api.nvim_get_current_win()
+            local view = AttachmentsView.new(att)
+            view:open_side(original_win)
+            local attachments_win = assert(view:win())
+            vim.api.nvim_set_current_win(attachments_win)
+
+            view:close()
+
+            assert.is_false(vim.api.nvim_win_is_valid(attachments_win))
+            assert.are.equal(original_win, vim.api.nvim_get_current_win())
+            assert.is_nil(view:win())
+        end)
+
+        it("clears an invalid window while closing", function()
+            local view = AttachmentsView.new(att)
+            view:open_side(vim.api.nvim_get_current_win())
+            local attachments_win = assert(view:win())
+            vim.api.nvim_win_close(attachments_win, true)
+
+            view:close()
+
+            assert.is_nil(view._win)
         end)
     end)
 

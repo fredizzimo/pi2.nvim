@@ -4,18 +4,18 @@
 ---@field _mode pi.LayoutMode
 ---@field _history_win integer?
 ---@field _prompt_win integer?
----@field _attachments_win integer?
 ---@field _tab integer? Tab the side windows live in (captured on show)
 ---@field _winclosed_autocmd integer WinClosed handler id (for teardown/tests)
 ---@field _history pi.ChatHistoryView
 ---@field _prompt pi.ChatPromptView
----@field _attachments pi.ChatAttachments
+---@field _attachments pi.ChatAttachmentsView
 ---@field _has_attention boolean
 ---@field _bash_mode boolean
 local Layout = {}
 Layout.__index = Layout
 
 local Config = require("pi.config")
+local AttachmentsView = require("pi.ui.chat.attachments_view")
 local PromptView = require("pi.ui.chat.prompt_view")
 local Highlights = require("pi.ui.highlights")
 local Render = require("pi.ui.render")
@@ -129,15 +129,15 @@ function Layout.new(mode, history, prompt, attachments)
     self._mode = mode
     self._history_win = nil
     self._prompt_win = nil
-    self._attachments_win = nil
     self._tab = nil
     self._history = history
     self._prompt = prompt
-    self._attachments = attachments
+    self._attachments = AttachmentsView.new(attachments)
+    self._attachments:set_on_change(function()
+        self:refresh_attachments()
+    end)
     self._has_attention = false
     self._bash_mode = false
-
-    -- Attachment changes are fanned out by Chat to every per-tab layout.
 
     -- After any window closes in this layout's tab, re-normalize the side
     -- column heights (issue #31): closing a full-width window (e.g.
@@ -178,7 +178,7 @@ function Layout:_on_win_closed(closed_win, closed_tab)
     -- closing a π window externally leaves a broken layout normalize must not
     -- fight. Both cases match the raw fields here; a nil closed_win (unexpected
     -- event table) also lands in this branch and is a safe early return.
-    if closed_win == self._history_win or closed_win == self._prompt_win or closed_win == self._attachments_win then
+    if closed_win == self._history_win or closed_win == self._prompt_win or self._attachments:owns_win(closed_win) then
         return
     end
     -- Defer: WinClosed fires before the closed window's height is handed back
@@ -220,63 +220,6 @@ function Layout:_normalize_side_heights()
     end
 end
 
----@param after_win integer
-function Layout:_open_attachments_in_side_layout(after_win)
-    local prev_win = vim.api.nvim_get_current_win()
-    vim.api.nvim_set_current_win(after_win)
-    vim.cmd("belowright " .. self._attachments:count() .. "split")
-    self._attachments_win = vim.api.nvim_get_current_win()
-    vim.api.nvim_win_set_buf(self._attachments_win, self._attachments:buf())
-    vim.wo[self._attachments_win].winfixheight = true
-    vim.wo[self._attachments_win].winfixwidth = true
-    vim.wo[self._attachments_win].signcolumn = "no"
-    vim.wo[self._attachments_win].foldcolumn = editor_foldcolumn
-    vim.wo[self._attachments_win].winfixbuf = true
-    vim.wo[self._attachments_win].wrap = false
-    -- Fingerprint options — see pi.ui.winfix
-    vim.wo[self._attachments_win].concealcursor = "nvic"
-    vim.wo[self._attachments_win].number = false
-    vim.wo[self._attachments_win].relativenumber = false
-    vim.wo[self._attachments_win].cursorline = false
-
-    vim.api.nvim_set_current_win(prev_win)
-end
-
----@param col integer
----@param row integer
----@param width integer
----@param border string|string[]
-function Layout:_open_attachments_in_float_layout(col, row, width, border)
-    -- Available height: screen lines minus cmdline, statusline (1), rows above (row), border (2)
-    local max_height = vim.o.lines - vim.o.cmdheight - 1 - row - 2
-    if max_height < 1 then
-        return
-    end
-    local height = math.min(self._attachments:count(), max_height)
-    self._attachments_win = vim.api.nvim_open_win(self._attachments:buf(), false, {
-        relative = "editor",
-        width = width,
-        height = height,
-        col = col,
-        row = row,
-        style = "minimal",
-        border = border,
-        zindex = FLOAT_ZINDEX,
-        title = " " .. Config.options.panels.attachments.title .. " ",
-        title_pos = "center",
-    })
-    vim.wo[self._attachments_win].winfixheight = true
-    vim.wo[self._attachments_win].signcolumn = "yes"
-    vim.wo[self._attachments_win].winfixbuf = true
-    vim.wo[self._attachments_win].wrap = false
-    vim.wo[self._attachments_win].winhighlight = Highlights.CHAT_ATTACHMENTS_WINHIGHLIGHT
-    -- Fingerprint options — see pi.ui.winfix
-    vim.wo[self._attachments_win].concealcursor = "nvic"
-    vim.wo[self._attachments_win].number = false
-    vim.wo[self._attachments_win].relativenumber = false
-    vim.wo[self._attachments_win].cursorline = false
-end
-
 function Layout:_close_history_win()
     local hwin = self:history_win()
     if hwin then
@@ -293,24 +236,6 @@ function Layout:_close_prompt_win()
     end
     self._prompt_win = nil
     self._prompt:set_win(nil)
-end
-
-function Layout:_close_attachments_win()
-    local awin = self:attachments_win()
-    if not awin then
-        self._attachments_win = nil
-        return
-    end
-    -- Move focus away before closing: try previous window, fall back to next
-    -- if the previous window is the one we're closing (only window in column).
-    if vim.api.nvim_get_current_win() == awin then
-        vim.cmd("wincmd p")
-        if vim.api.nvim_get_current_win() == awin then
-            vim.cmd("wincmd w")
-        end
-    end
-    vim.api.nvim_win_close(awin, false)
-    self._attachments_win = nil
 end
 
 --- Reposition (and optionally resize) the float window stack.
@@ -367,7 +292,7 @@ function Layout:_reposition_float_stack(target_width, target_height, float_cfg)
     if total > ui_height and attach_count > 0 then
         total = total - attach_count - 2
         attach_count = 0
-        self:_close_attachments_win()
+        self._attachments:close()
     end
 
     local col = math.floor((ui_width - width) / 2)
@@ -393,15 +318,9 @@ function Layout:_reposition_float_stack(target_width, target_height, float_cfg)
         local attach_row = prompt_row + prompt_height + 2
         local awin = self:attachments_win()
         if awin then
-            vim.api.nvim_win_set_config(awin, {
-                relative = "editor",
-                row = attach_row,
-                col = col,
-                width = width,
-                height = attach_count,
-            })
+            self._attachments:set_float_geometry(attach_row, col, width, attach_count)
         else
-            self:_open_attachments_in_float_layout(col, attach_row, width, border)
+            self._attachments:open_float(col, attach_row, width, border)
         end
     end
 end
@@ -414,7 +333,7 @@ function Layout:refresh_attachments()
 
     if self._attachments:count() == 0 then
         local was_visible = self:attachments_win() ~= nil
-        self:_close_attachments_win()
+        self._attachments:close()
         vim.api.nvim_set_current_win(self._prompt_win)
         if was_visible then
             if is_float then
@@ -433,31 +352,19 @@ function Layout:refresh_attachments()
         self:_reposition_float_stack()
     else
         if not self:attachments_win() then
-            self:_open_attachments_in_side_layout(self._prompt_win)
+            self._attachments:open_side(self._prompt_win)
         end
         local awin = self:attachments_win()
-        if awin then
-            local side_cfg = Config.resolve_side_layout()
-            if side_cfg.panels.attachments.winbar then
-                set_winbar(awin, Config.options.panels.attachments.title, "PiChatAttachmentsWinbar")
-            end
-            -- Account for winbar + padding in target height
-            local aheight = self._attachments:count() + 1 -- +1 for padding line
-            if vim.wo[awin].winbar ~= "" then
-                aheight = aheight + 1
-            end
-            vim.api.nvim_win_set_height(awin, aheight)
-        end
+        self._attachments:refresh_side_chrome()
+        self._attachments:resize_side()
         -- Maximize history, then re-fix prompt and attachments heights.
         -- Capture attachment height before wincmd _ steals its space.
-        local target_attachments_height = awin and vim.api.nvim_win_get_height(awin) or 0
+        local target_attachments_height = self._attachments:height()
         vim.api.nvim_win_call(self._history_win, function()
             vim.cmd("wincmd _")
         end)
         vim.api.nvim_win_set_height(self._prompt_win, self._prompt:content_height())
-        if awin then
-            vim.api.nvim_win_set_height(awin, target_attachments_height)
-        end
+        self._attachments:set_height(target_attachments_height)
     end
 end
 
@@ -632,10 +539,7 @@ end
 function Layout:hide()
     -- Clear winbars before closing to prevent window-buffer-local
     -- winbar state from leaking into the next layout's windows.
-    local awin = self:attachments_win()
-    if awin then
-        clear_winbar(awin)
-    end
+    self._attachments:clear_winbar()
     local pwin = self:prompt_win()
     if pwin then
         clear_winbar(pwin)
@@ -645,7 +549,7 @@ function Layout:hide()
         clear_winbar(hwin)
     end
 
-    self:_close_attachments_win()
+    self._attachments:close()
     self:_close_prompt_win()
     self:_close_history_win()
 end
@@ -710,10 +614,12 @@ end
 
 ---@return integer?
 function Layout:attachments_win()
-    if self._attachments_win and vim.api.nvim_win_is_valid(self._attachments_win) then
-        return self._attachments_win
-    end
-    return nil
+    return self._attachments:win()
+end
+
+---@return pi.ChatAttachmentsView
+function Layout:attachments_view()
+    return self._attachments
 end
 
 return Layout

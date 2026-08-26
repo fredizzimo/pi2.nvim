@@ -7,13 +7,12 @@
 ---@class pi.ChatAttachments
 ---@field _items pi.Attachment[]
 ---@field _buf integer
----@field _on_change fun()?
+---@field _views table<pi.ChatAttachmentsView, true>
 ---@field _rerendering boolean
 ---@field _clipboard_counter integer
 local Attachments = {}
 Attachments.__index = Attachments
 
-local Ft = require("pi.filetypes")
 local Config = require("pi.config")
 local Notify = require("pi.notify")
 local Compress = require("pi.image_compress")
@@ -101,7 +100,7 @@ end
 function Attachments.new()
     local self = setmetatable({}, Attachments)
     self._items = {}
-    self._on_change = nil
+    self._views = setmetatable({}, { __mode = "k" })
     self._rerendering = false
     self._clipboard_counter = 0
 
@@ -110,27 +109,7 @@ function Attachments.new()
     vim.bo[self._buf].swapfile = false
     vim.bo[self._buf].bufhidden = "hide"
 
-    vim.keymap.set("n", "dd", function()
-        self:remove_under_cursor()
-    end, { buffer = self._buf, desc = "Remove π attachment" })
-    vim.keymap.set("n", "x", function()
-        self:remove_under_cursor()
-    end, { buffer = self._buf, desc = "Remove π attachment" })
-
-    vim.bo[self._buf].filetype = Ft.attachments
     return self
-end
-
-function Attachments:_remove_at_cursor()
-    self:remove_under_cursor()
-end
-
---- Remove the attachment on the current row.
-function Attachments:remove_under_cursor()
-    local row = vim.api.nvim_win_get_cursor(0)[1]
-    if row <= #self._items then
-        self:remove(row)
-    end
 end
 
 function Attachments:_update_buffer()
@@ -175,8 +154,8 @@ function Attachments:_rerender()
     end
     self._rerendering = true
     self:_update_buffer()
-    if self._on_change then
-        self._on_change()
+    for view in pairs(self._views) do
+        view:refresh()
     end
     self._rerendering = false
 end
@@ -361,9 +340,9 @@ function Attachments:buf()
     return self._buf
 end
 
----@param fn fun()
-function Attachments:set_on_change(fn)
-    self._on_change = fn
+---@param view pi.ChatAttachmentsView
+function Attachments:add_view(view)
+    self._views[view] = true
 end
 
 return Attachments

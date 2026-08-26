@@ -1,4 +1,5 @@
-local Attachments = require("pi.ui.chat.attachments")
+local Attachments = require("pi.sessions.attachments")
+local AttachmentsView = require("pi.ui.chat.attachments_view")
 local Chat = require("pi.sessions.chat")
 local Dialog = require("pi.ui.dialog")
 local DiffReview = require("pi.ui.diff_review")
@@ -91,6 +92,7 @@ describe("built-in keymap precedence", function()
         override(Ft.attachments, "n", "x", "user attachment removal")
 
         local attachments = Attachments.new()
+        AttachmentsView.new(attachments)
 
         assert.are.equal("user attachment removal", assert(mapping(attachments:buf(), "n", "x")).desc)
         assert.are.equal("Remove π attachment", assert(mapping(attachments:buf(), "n", "dd")).desc)
@@ -174,6 +176,14 @@ describe("semantic built-in mapping actions", function()
                 end
             end,
         })
+        local view = setmetatable({}, {
+            __index = function(_, name)
+                return function()
+                    calls[#calls + 1] = name
+                    return true
+                end
+            end,
+        })
         Manager.get = function()
             return {
                 chat = setmetatable({}, {
@@ -181,6 +191,8 @@ describe("semantic built-in mapping actions", function()
                         return function()
                             if name == "prompt" then
                                 return prompt
+                            elseif name == "view" then
+                                return view
                             end
                             calls[#calls + 1] = name
                             return true

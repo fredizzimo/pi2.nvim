@@ -119,7 +119,7 @@ function ChatView:_auto_dispatch_attention_on_prompt_focus()
     if not attention_config or not attention_config.auto_open_on_prompt_focus then
         return false
     end
-    if not self:has_prompt_focus() or self:has_draft() then
+    if not self:has_prompt_focus() or self._prompt:text() ~= "" or self._attachments:count() > 0 then
         return false
     end
     return require("pi.attention").open_next_for_tab(self:tab())
@@ -128,11 +128,6 @@ end
 ---@return pi.ChatPromptView
 function ChatView:prompt_view()
     return self._prompt_view
-end
-
----@return boolean
-function ChatView:has_draft()
-    return self._prompt:text() ~= "" or self._attachments:count() > 0
 end
 
 ---@param tab pi.TabId
@@ -350,6 +345,11 @@ function ChatView:focus_attachments()
     if win then
         vim.api.nvim_set_current_win(win)
     end
+end
+
+--- Remove the attachment on the active attachment window's cursor row.
+function ChatView:remove_attachment_under_cursor()
+    self._layout:attachments_view():remove_under_cursor()
 end
 
 ---@return boolean

@@ -193,7 +193,7 @@ end
 function M.remove_attachment()
     local session = require("pi.sessions.manager").get()
     if session then
-        session.chat:remove_attachment_under_cursor()
+        session.chat:view():remove_attachment_under_cursor()
     end
 end
 

@@ -41,7 +41,7 @@ local Attention = require("pi.attention")
 local History = require("pi.sessions.chat_history")
 local Render = require("pi.ui.render")
 local Prompt = require("pi.sessions.prompt")
-local Attachments = require("pi.ui.chat.attachments")
+local Attachments = require("pi.sessions.attachments")
 local Mentions = require("pi.ui.chat.mentions")
 local Vision = require("pi.vision")
 
@@ -102,9 +102,6 @@ function Chat.new(tab, mode, agent, session_key)
     self._vision_inflight = nil
     self._prompt:set_on_bash_mode_change(function(is_bash)
         self._view:set_bash_mode(is_bash)
-    end)
-    self._attachments:set_on_change(function()
-        self._view:refresh_attachments()
     end)
     -- The history owns the busy/queue state (it drives the shared spinner
     -- timer for tool headers); the prompt statusline renders it.
@@ -260,7 +257,7 @@ end
 
 ---@return boolean
 function Chat:has_draft()
-    return self._view:has_draft()
+    return self._prompt:text() ~= "" or self._attachments:count() > 0
 end
 
 --- Submit the prompt. When streaming, sends as a steer (interrupt); otherwise regular prompt.
@@ -294,11 +291,6 @@ function Chat:toggle_block_under_cursor()
         return true
     end
     return history_view:toggle_tool_block()
-end
-
---- Remove the attachment under the cursor.
-function Chat:remove_attachment_under_cursor()
-    self._attachments:remove_under_cursor()
 end
 
 ---@return boolean
